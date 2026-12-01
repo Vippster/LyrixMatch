@@ -17,6 +17,7 @@ electron-builder copies both into <resources>\\helper and <resources>\\models fo
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -228,11 +229,23 @@ def setup_sofa(cpu):
         f.write(torch + '\n' + torchaudio + '\n')
     sofa_req = os.path.join(repo, 'requirements.txt')
     if os.path.isfile(sofa_req):
-        # torch/torchaudio lines are already satisfied above and are skipped here
-        lines = [l for l in open(sofa_req, encoding='utf-8').read().splitlines()
-                 if l.strip() and not l.strip().startswith('#') and not l.strip().lower().startswith(('torch', '--'))]
-        if lines:
-            run(pip + index + ['-c', constraints] + lines)
+        # SOFA pins 2023-era versions (numpy~=1.24, librosa<0.10, pandas~=2.0 ...) that have no
+        # builds for Python 3.12. Its inference code works with current versions (keyword-style
+        # librosa calls, no removed numpy aliases; pandas/matplotlib are only used for training),
+        # so take the package names and let pip pick versions that exist for 3.12.
+        # torch/torchaudio are already installed above.
+        keep_pins = {'einops', 'lightning'}
+        names = []
+        for line in open(sofa_req, encoding='utf-8').read().splitlines():
+            line = line.split('#', 1)[0].strip()
+            if not line or line.startswith('-'):
+                continue
+            name = re.split(r'[<>=~!;\[ ]', line, 1)[0].strip()
+            if name.lower().startswith('torch'):
+                continue
+            names.append(line if name.lower() in keep_pins else name)
+        if names:
+            run(pip + index + ['-c', constraints] + names)
     run(pip + index + ['-c', constraints, req['demucs'], req['av'], 'cmudict', 'huggingface_hub', 'numpy'])
     model_dir = os.path.join(SOFA_DIR, 'model')
     print(f'Downloading {SOFA_MODEL} (~1.2 GB) to {model_dir} ...', flush=True)
