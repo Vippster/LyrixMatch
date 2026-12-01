@@ -102,6 +102,11 @@ def build():
          '--collect-all', 'qwen_asr',                    # Qwen3-ForcedAligner code and its data files
          '--collect-submodules', 'transformers',         # transformers imports its parts lazily
          '--recursive-copy-metadata', 'qwen-asr',        # transformers checks its dependencies' versions
+         # qwen-asr always imports nagisa (a Japanese word splitter), even for English. Its compiled
+         # part (nagisa_utils.pyd) imports six.moves, which PyInstaller cannot see inside a .pyd,
+         # and it loads its dictionary from nagisa\\data when imported.
+         '--hidden-import', 'six', '--hidden-import', 'six.moves', '--hidden-import', 'gzip',
+         '--collect-data', 'nagisa',
          os.path.join(HERE, 'align.py')])
     # NVIDIA runtime for CTranslate2: align.add_cuda_library_paths() looks in <bundle>\\nvidia\\*\\bin
     sp = site_packages(py)
