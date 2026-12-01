@@ -2,6 +2,7 @@
 node_modules/
 dist/
 helper/.venv/
+helper/sofa/
 helper/build/
 helper/dist/
 __pycache__/

@@ -592,6 +592,18 @@ function vocalCacheInfo() {
 
 function turboInstalled() { return fsSync.existsSync(path.join(turboDir(), 'model.bin')); }
 function qwenAlignerInstalled() { return fsSync.existsSync(path.join(qwenAlignerDir(), 'config.json')); }
+
+// EXPERIMENT: SOFA syllable/sound timing. Development only: it runs from its own Python
+// environment (helper/sofa/.venv, made by `build_helper.py --setup-sofa`), not from the bundle.
+const sofaDir = () => path.join(__dirname, 'helper', 'sofa');
+const sofaPython = () => path.join(sofaDir(), '.venv', isWin ? 'Scripts' : 'bin', isWin ? 'python.exe' : 'python');
+function sofaInstalled() {
+  if (app.isPackaged) return false;
+  try {
+    return fsSync.existsSync(sofaPython()) && fsSync.existsSync(path.join(sofaDir(), 'SOFA', 'infer.py'))
+      && fsSync.readdirSync(path.join(sofaDir(), 'model')).some((f) => f.endsWith('.ckpt'));
+  } catch { return false; }
+}
 function whisperInstalled() { return fsSync.existsSync(path.join(whisperDir(), 'model.bin')); }
 function demucsWeightsInstalled() {
   const dir = path.join(demucsHome(), 'hub', 'checkpoints');
@@ -629,7 +641,7 @@ ipcMain.handle('auto-align-status', () => {
   if (!helper) dictationMissing.push('the Auto-Align helper');
   if (!dictation) dictationMissing.push('the Whisper large-v3-turbo dictation model');
   if (!demucs) dictationMissing.push('the Demucs vocal model');
-  return { ready: helper && whisper && demucs, helper, whisper, demucs, missing, dictation, dictationReady: helper && dictation && demucs, dictationMissing, qwenAligner: qwenAlignerInstalled() };
+  return { ready: helper && whisper && demucs, helper, whisper, demucs, missing, dictation, dictationReady: helper && dictation && demucs, dictationMissing, qwenAligner: qwenAlignerInstalled(), sofa: sofaInstalled() };
 });
 
 ipcMain.handle('auto-align-cancel', () => {
@@ -643,13 +655,13 @@ const helperLogPath = () => path.join(app.getPath('userData'), 'helper.log');
 function helperLog(text, fresh) {
   try { (fresh ? fsSync.writeFileSync : fsSync.appendFileSync)(helperLogPath(), text); } catch { /* logging must never break a job */ }
 }
-function runHelperJob(event, args, cleanup) {
+function runHelperJob(event, args, cleanup, helperOverride) {
   alignCancelled = false;
   helperLog(`${new Date().toISOString()} job: ${args.join(' ').slice(0, 300)}\n`, true);
   return new Promise((resolve) => {
     let result = null, errorMsg = null, errorCode = null, stderr = '', buffer = '';
     const done = (payload) => { alignChild = null; if (cleanup) cleanup(); resolve(payload); };
-    const helper = resolveAlignHelper();
+    const helper = helperOverride || resolveAlignHelper();
     try {
       alignChild = spawn(helper.command, [...helper.args, '--parent-pid', String(process.pid), ...args], { windowsHide: true, env: helperEnv() });
     } catch (err) {
@@ -742,6 +754,22 @@ ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options 
   const r = res.result;
   rememberVocals(audioPath, r.vocals);
   return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, aligner: r.aligner || 'whisper', language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
+});
+
+// EXPERIMENT: syllable and sound timings with SOFA, for lines that are already timed.
+ipcMain.handle('sofa-refine-start', async (event, audioPath, timedLines) => {
+  if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };
+  if (!sofaInstalled()) return { ok: false, code: 'helper_missing', error: 'SOFA is not set up. Run: py -3.12 build_helper.py --setup-sofa --no-build (in the helper folder).' };
+  if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
+  const lines = (timedLines || []).filter((l) => l && Number.isFinite(l.time) && typeof l.text === 'string' && l.text.trim());
+  if (!lines.length) return { ok: false, code: 'no_lines', error: 'There are no timed lines.' };
+  const linesTmp = path.join(os.tmpdir(), `lyrix-sofa-${process.pid}-${Date.now()}.json`);
+  await fs.writeFile(linesTmp, JSON.stringify(lines), 'utf8');
+  const script = path.join(__dirname, 'helper', 'sofa_refine.py');
+  const args = ['--audio', audioPath, '--lines-json', linesTmp, '--sofa-dir', sofaDir(), '--cache-dir', vocalCacheDir()];
+  const res = await runHelperJob(event, args, () => fs.unlink(linesTmp).catch(() => {}), { command: sofaPython(), args: [script] });
+  if (!res.ok) return res;
+  return { ok: true, lines: res.result.lines || [], skipped: res.result.skipped || [] };
 });
 
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.

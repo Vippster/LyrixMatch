@@ -10,6 +10,7 @@ AI work: Whisper speech recognition (faster-whisper) and Demucs vocal isolation.
 | `main.js`, `preload.js`, `renderer/`, `vendor/` | The Electron app |
 | `helper/align.py`, `matcher.py`, `onsets.py` | The Auto-Align helper (Python 3.12) |
 | `helper/qwen_align.py` | Word timings with Qwen3-ForcedAligner-0.6B (used by Add Word Timings) |
+| `helper/sofa_refine.py`, `phonemes.py` | EXPERIMENT: syllable and sound timings with SOFA (dev only, own venv in `helper/sofa/`) |
 | `helper/tests/` | Automated tests (no models needed) |
 | `helper/build_helper.py` | Builds `lyrix-align.exe` with PyInstaller and self-tests it |
 | `helper/model/` | Models, not in git (~0.9 GB, plus ~1.8 GB for the Qwen3 aligner) |
@@ -45,3 +46,16 @@ npm install
 npm start          # development: uses helper\dist and helper\model
 npm run dist       # installer in dist\
 ```
+
+## Experiment: SOFA (syllables and held sounds)
+
+Development only - not part of the built app. Sets up a separate environment in `helper\sofa`
+(SOFA's code, its own Python packages and the English model, ~4 GB):
+
+```
+cd helper
+py -3.12 build_helper.py --setup-sofa --no-build
+```
+
+Then in the app (`npm start`): Word View -> **SOFA (experimental)**. The English SOFA model is
+licensed CC-BY-NC-SA-4.0 (personal, non-commercial use).

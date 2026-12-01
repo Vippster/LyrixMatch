@@ -562,6 +562,10 @@
         .wv-block.done { background: rgba(221,95,141,0.25); border-color: rgba(221,95,141,0.55); color: #fff; }
         .wv-block.now { background: var(--accent-color); border-color: var(--accent-color); color: #000; font-weight: 700; }
         .wv-lane.est .wv-block { border-style: dashed; }
+        .wv-w.wv-part { padding: 0; border-radius: 2px; }
+        .wv-word { white-space: nowrap; }
+        .wv-div { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(255,255,255,0.6); pointer-events: none; }
+        .wv-badge.sofa { background: rgba(120,140,255,0.12); color: #9aa8ff; border: 1px solid #3a4590; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
         .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
@@ -1664,6 +1668,7 @@
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
+                            <button class="btn-secondary ai-btn hidden" id="wv-sofa" title="EXPERIMENT: times every sound and syllable in each timed line with SOFA (a singing-specific aligner), so held sounds like 'lllllove' fill at their real speed. Line times are not changed. Click again while it runs to cancel.">✦ SOFA (experimental)</button>
                         </span>
                     </div>
                     <div class="wv-stage">
@@ -4837,7 +4842,7 @@
     // word timings: the line being sung with each word filling in as it is sung, a timeline of when
     // every word starts and ends, and each word's time. Click a word to hear it from there.
     // Follows the song while it plays; Up/Down or the arrows browse lines while paused.
-    let wvFocus = null, wvPinnedUntil = 0, wvRaf = 0, wvSig = '';
+    let wvFocus = null, wvPinnedUntil = 0, wvRaf = 0, wvSig = '', wvUnits = [];
     const wvEls = {
         view: document.getElementById('word-view'), btn: document.getElementById('word-view-btn'),
         summary: document.getElementById('wv-summary'), line: document.getElementById('wv-line'),
@@ -4908,12 +4913,13 @@
         const span = Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
 
         // Rebuild the DOM only when the line (or its words) changes; per frame only the fill moves.
-        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}`;
+        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}${w.parts ? ':' + w.parts.map(p => `${p.t}-${p.e}`).join(';') : ''}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}|${st.wordsSource || ''}`;
         if (sig !== wvSig) {
             wvSig = sig;
             wvEls.prev.textContent = k > 0 ? lyricsLines[timed[k - 1].index] : '';
             wvEls.next.textContent = nextSt ? lyricsLines[nextSt.index] : '';
             wvEls.line.innerHTML = ''; wvEls.lane.innerHTML = ''; wvEls.chips.innerHTML = '';
+            wvUnits = [];
             if (!words) {
                 wvEls.line.className = 'wv-line plain'; wvEls.line.textContent = lyricsLines[st.index];
                 wvEls.badges.innerHTML = `<span class="wv-badge none">no word times on this line</span>`;
@@ -4924,17 +4930,37 @@
                 wvEls.lane.className = 'wv-lane' + (st.wordsEstimated ? ' est' : '');
                 wvEls.badges.innerHTML = st.wordsEstimated
                     ? `<span class="wv-badge est">estimated — not heard clearly, words spaced evenly</span>`
-                    : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`;
+                    : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`
+                      + (st.wordsSource === 'sofa' ? ` <span class="wv-badge sofa">SOFA: sounds &amp; syllables</span>` : '');
                 words.forEach((w, n) => {
                     const seek = (e) => { e.stopPropagation(); wvSeek(base + w.t, true); };
-                    const sp = document.createElement('span'); sp.className = 'wv-w'; sp.textContent = w.w; sp.title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
-                    sp.addEventListener('click', seek);
-                    wvEls.line.appendChild(sp); if (n < words.length - 1) wvEls.line.appendChild(document.createTextNode(' '));
-                    const b = document.createElement('div'); b.className = 'wv-block'; b.textContent = w.w; b.title = sp.title;
+                    const title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
+                    if (w.parts && w.parts.length) {
+                        // Sound-level pieces (SOFA): each fills at its own speed, so a held "llll" fills slowly.
+                        const wrap = document.createElement('span'); wrap.className = 'wv-word';
+                        w.parts.forEach(part => {
+                            const ps = document.createElement('span'); ps.className = 'wv-w wv-part'; ps.textContent = part.x;
+                            ps.title = `${part.x}: ${wvClock(st.time + part.t)} – ${wvClock(st.time + part.e)}`;
+                            ps.addEventListener('click', (e) => { e.stopPropagation(); wvSeek(base + part.t, true); });
+                            wrap.appendChild(ps); wvUnits.push({ el: ps, t: part.t, e: part.e });
+                        });
+                        wvEls.line.appendChild(wrap);
+                    } else {
+                        const sp = document.createElement('span'); sp.className = 'wv-w'; sp.textContent = w.w; sp.title = title;
+                        sp.addEventListener('click', seek);
+                        wvEls.line.appendChild(sp); wvUnits.push({ el: sp, t: w.t, e: w.e });
+                    }
+                    if (n < words.length - 1) wvEls.line.appendChild(document.createTextNode(' '));
+                    const b = document.createElement('div'); b.className = 'wv-block'; b.textContent = w.w; b.title = title;
                     b.style.left = `${(w.t / span) * 100}%`; b.style.width = `${Math.max(0.6, ((w.e - w.t) / span) * 100)}%`;
                     b.addEventListener('click', seek);
                     wvEls.lane.appendChild(b);
-                    const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(w.w)}<span>${wvClock(st.time + w.t)}</span>`;
+                    (w.syl && w.syl.length > 1 ? w.syl.slice(1) : []).forEach(sy => {      // syllable dividers
+                        const dv = document.createElement('div'); dv.className = 'wv-div'; dv.style.left = `${(sy.t / span) * 100}%`;
+                        wvEls.lane.appendChild(dv);
+                    });
+                    const label = w.syl && w.syl.length > 1 ? w.syl.map(sy => sy.x).join('·') : w.w;
+                    const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(label)}<span>${wvClock(st.time + w.t)}</span>`;
                     c.addEventListener('click', seek);
                     wvEls.chips.appendChild(c);
                 });
@@ -4946,10 +4972,12 @@
         if (!words) return;
         // Per-frame: fill each word as it is sung, light the current word, move the playhead.
         const rel = pos - base;
-        const spans = wvEls.line.querySelectorAll('.wv-w'), blocks = wvEls.lane.querySelectorAll('.wv-block'), chips = wvEls.chips.querySelectorAll('.wv-chip');
+        const blocks = wvEls.lane.querySelectorAll('.wv-block'), chips = wvEls.chips.querySelectorAll('.wv-chip');
+        wvUnits.forEach(u => {
+            const p = Math.min(1, Math.max(0, (rel - u.t) / Math.max(0.03, u.e - u.t)));
+            u.el.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
+        });
         words.forEach((w, n) => {
-            const p = Math.min(1, Math.max(0, (rel - w.t) / Math.max(0.05, w.e - w.t)));
-            if (spans[n]) spans[n].style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
             const now = rel >= w.t && rel < w.e, done = rel >= w.e;
             if (blocks[n]) { blocks[n].classList.toggle('now', now); blocks[n].classList.toggle('done', done && !now); }
             if (chips[n]) chips[n].classList.toggle('now', now);
@@ -4982,6 +5010,61 @@
     document.getElementById('wv-prev').addEventListener('click', () => wvMove(-1));
     document.getElementById('wv-next').addEventListener('click', () => wvMove(1));
     document.getElementById('wv-replay').addEventListener('click', wvReplay);
+    // EXPERIMENT: SOFA times every sound and syllable (development builds with helper\sofa set up).
+    const wvSofaBtn = document.getElementById('wv-sofa');
+    const WV_SOFA_LABEL = wvSofaBtn.innerText;
+    let wvSofaBusy = false;
+    if (isElectron && window.lyrix.sofaRefineStart && window.lyrix.autoAlignStatus) {
+        window.lyrix.autoAlignStatus().then(st => { if (st.sofa) wvSofaBtn.classList.remove('hidden'); }).catch(() => {});
+    }
+    wvSofaBtn.addEventListener('click', async () => {
+        if (wvSofaBusy) { requestAlignCancel(wvSofaBtn); return; }
+        if (dictateBusy || alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
+        const track = batchTracks[currentTrackIndex];
+        if (!track) return;
+        if (typeof track.fileHandle !== 'string' || !track.fileHandle) { showToast('SOFA needs the audio file on disk — relink this track\'s audio first.', 'warning'); return; }
+        const timed = syncedData.filter(s => Number.isFinite(s.time) && isSyncLine(lyricsLines[s.index])).map(s => ({ index: s.index, time: s.time, text: lyricsLines[s.index] }));
+        if (!timed.length) { showToast('Time the lines first, then try SOFA.', 'warning'); return; }
+        const stampsBefore = stampSignature(syncedData), linesBefore = [...lyricsLines];
+        wvSofaBusy = true; setAlignBusy('sofa');
+        let res;
+        try { res = await withHelperProgress((t) => { wvSofaBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.sofaRefineStart(track.fileHandle, timed)); }
+        finally { wvSofaBusy = false; clearAlignBusy(); wvSofaBtn.innerText = WV_SOFA_LABEL; }
+        if (!res.ok) {
+            if (res.code === 'cancelled') showToast('SOFA cancelled.', 'info');
+            else showToast(`SOFA failed: ${res.error}`, 'error', 15000);
+            return;
+        }
+        if (batchTracks[currentTrackIndex] !== track || stampSignature(syncedData) !== stampsBefore || !sameLines(linesBefore, lyricsLines)) {
+            showToast('The track, its lyrics or its line times changed meanwhile — SOFA result discarded.', 'warning', 9000); return;
+        }
+        if (res.skipped && res.skipped.length) console.log('[sofa] skipped lines:', res.skipped.map(s => `line ${s.index + 1}: ${s.reason}`).join('\n'));
+        const before = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated, src: s.wordsSource }]));
+        const byIndex = new Map(res.lines.map(r => [r.index, r]));
+        let done = 0;
+        syncedData.forEach(s => {
+            const r = byIndex.get(s.index);
+            if (!r || !r.words || !r.words.length) return;
+            s.words = r.words; s.wordsSource = 'sofa'; delete s.wordsEstimated; done++;
+        });
+        saveCurrentTrackProgress();
+        wvSig = ''; renderWordView();
+        const skipped = (res.skipped || []).length;
+        showToast(`SOFA timed the sounds in ${done} line${done === 1 ? '' : 's'}${skipped ? ` — ${skipped} skipped (kept their word times; details in the developer console)` : ''}. Line times were not changed.`, 'success', 12000, {
+            label: 'Undo',
+            onClick: () => {
+                if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }
+                syncedData.forEach(s => {
+                    const b = before.get(s.index); if (!b) return;
+                    if (b.words) s.words = b.words; else delete s.words;
+                    if (b.est) s.wordsEstimated = true; else delete s.wordsEstimated;
+                    if (b.src) s.wordsSource = b.src; else delete s.wordsSource;
+                });
+                saveCurrentTrackProgress(); wvSig = ''; renderWordView();
+                showToast('Previous word times restored.', 'success');
+            }
+        });
+    });
     wvEls.view.addEventListener('keydown', (e) => {
         if (e.target !== wvEls.view) return;
         if (e.code === 'ArrowUp') wvMove(-1);
@@ -6375,7 +6458,7 @@
             return;
         }
         let stamp = stampOf(index);
-        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
+        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
         else { syncedData.push({ index, time: hit.time, text: lyricsLines[index], ...(wordMode() && hit.words && hit.words.length ? { words: hit.words } : {}) }); syncedData.sort((a, b) => a.index - b.index); }
         unflagLine(index);
         saveCurrentTrackProgress();
@@ -6464,6 +6547,7 @@
             if (!r || !r.words || !r.words.length) return;
             s.words = r.words;
             filled++;
+            delete s.wordsSource;
             if (r.estimated) { s.wordsEstimated = true; estimated.push(s.index); } else delete s.wordsEstimated;
         });
         if (estimated.length) track.flaggedLines = Array.from(new Set([...flagsBefore, ...estimated])).sort((a, b) => a - b);

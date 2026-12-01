@@ -6,6 +6,7 @@ Run from the helper folder with Python 3.12 (64-bit):
     py -3.12 build_helper.py              # builds dist\\lyrix-align and runs its self-test
     py -3.12 build_helper.py --models     # also copies the speech + Demucs models into model\\
     py -3.12 build_helper.py --fetch-aligner --no-build   # once: downloads Qwen3-ForcedAligner (~1.8 GB)
+    py -3.12 build_helper.py --setup-sofa --no-build      # EXPERIMENT: SOFA syllable/sound timing (~4 GB)
     py -3.12 build_helper.py --cpu        # with --setup: CPU-only PyTorch (smaller, no NVIDIA support)
 
 The output layout is what main.js expects:
@@ -30,6 +31,9 @@ TORCH_INDEX = 'https://download.pytorch.org/whl/cu126'
 NVIDIA_PKGS = ('cublas', 'cudnn', 'cuda_nvrtc')
 ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B'
 ALIGNER_DIR = os.path.join(HERE, 'model', 'qwen3-forced-aligner')
+SOFA_DIR = os.path.join(HERE, 'sofa')                 # experiment: own venv, SOFA code and model
+SOFA_REPO = 'https://github.com/qiuqiao/SOFA'
+SOFA_MODEL = 'Silasimo/SOFA-combined'                 # English, CC-BY-NC-SA-4.0 (personal use only)
 
 
 def venv_python():
@@ -191,6 +195,52 @@ def fetch_aligner():
     print('Done.')
 
 
+def setup_sofa(cpu):
+    """EXPERIMENT: a separate environment for SOFA in helper\\sofa (its own .venv, the SOFA code
+    and the English model), so its requirements can never disturb the main build."""
+    if sys.version_info[:2] != (3, 12):
+        sys.exit(f'Use Python 3.12 (this is {sys.version.split()[0]}).')
+    git = shutil.which('git')
+    if not git:
+        sys.exit('git is needed to download SOFA. Install Git for Windows and try again.')
+    os.makedirs(SOFA_DIR, exist_ok=True)
+    repo = os.path.join(SOFA_DIR, 'SOFA')
+    if not os.path.isfile(os.path.join(repo, 'infer.py')):
+        run([git, 'clone', '--depth', '1', SOFA_REPO, repo])
+    venv = os.path.join(SOFA_DIR, '.venv')
+    py = os.path.join(venv, 'Scripts', 'python.exe') if IS_WIN else os.path.join(venv, 'bin', 'python')
+    if not os.path.exists(py):
+        run([sys.executable, '-m', 'venv', venv])
+    req = pinned()
+    torch, torchaudio = req['torch'], req['torchaudio']
+    if cpu:
+        torch, torchaudio = torch.split('+')[0], torchaudio.split('+')[0]
+        index = ['--index-url', 'https://download.pytorch.org/whl/cpu']
+    else:
+        index = ['--extra-index-url', TORCH_INDEX]
+    pip = [py, '-m', 'pip', 'install', '--upgrade']
+    run(pip + ['pip', 'wheel'])
+    run(pip + index + [torch])
+    run(pip + index + ['--no-deps', torchaudio])
+    # Keep the CUDA PyTorch: SOFA's own requirements must not replace it.
+    constraints = os.path.join(SOFA_DIR, 'constraints.txt')
+    with open(constraints, 'w', encoding='utf-8') as f:
+        f.write(torch + '\n' + torchaudio + '\n')
+    sofa_req = os.path.join(repo, 'requirements.txt')
+    if os.path.isfile(sofa_req):
+        # torch/torchaudio lines are already satisfied above and are skipped here
+        lines = [l for l in open(sofa_req, encoding='utf-8').read().splitlines()
+                 if l.strip() and not l.strip().startswith('#') and not l.strip().lower().startswith(('torch', '--'))]
+        if lines:
+            run(pip + index + ['-c', constraints] + lines)
+    run(pip + index + ['-c', constraints, req['demucs'], req['av'], 'cmudict', 'huggingface_hub', 'numpy'])
+    model_dir = os.path.join(SOFA_DIR, 'model')
+    print(f'Downloading {SOFA_MODEL} (~1.2 GB) to {model_dir} ...', flush=True)
+    run([py, '-c', f'from huggingface_hub import snapshot_download; snapshot_download(repo_id={SOFA_MODEL!r}, local_dir={model_dir!r})'])
+    print('\nSOFA experiment ready. In the app: Word View -> "SOFA (experimental)".')
+    print('Note: the English SOFA model is licensed CC-BY-NC-SA-4.0 (non-commercial).')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--setup', action='store_true', help='create .venv and install the pinned libraries')
@@ -199,6 +249,7 @@ def main():
     ap.add_argument('--app-resources', default=os.path.join(HERE, '..', '..', 'resources'),
                     help='the installed app\'s resources folder (default: ..\\..\\resources)')
     ap.add_argument('--fetch-aligner', action='store_true', help='download the Qwen3 word-aligner model into model\\')
+    ap.add_argument('--setup-sofa', action='store_true', help='EXPERIMENT: set up SOFA (syllable/sound timing) in sofa\\')
     ap.add_argument('--no-build', action='store_true', help='skip the PyInstaller build')
     args = ap.parse_args()
     if args.setup:
@@ -207,6 +258,8 @@ def main():
         copy_models(os.path.abspath(args.app_resources))
     if args.fetch_aligner:
         fetch_aligner()
+    if args.setup_sofa:
+        setup_sofa(args.cpu)
     if not args.no_build:
         selftest(build())
 

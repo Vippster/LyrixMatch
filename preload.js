@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('lyrix', {
   autoAlignStart: (audioPath, lyricLines, options) => ipcRenderer.invoke('auto-align-start', audioPath, lyricLines, options),
   dictateStart: (audioPath, options) => ipcRenderer.invoke('dictate-start', audioPath, options),
   fillWordsStart: (audioPath, timedLines, options) => ipcRenderer.invoke('fill-words-start', audioPath, timedLines, options),
+  sofaRefineStart: (audioPath, timedLines) => ipcRenderer.invoke('sofa-refine-start', audioPath, timedLines), // experiment
   // Remembered vocals (per-song cache) + listen-to-vocals-only + graphics-card check.
   vocalsIsolate: (audioPath, options) => ipcRenderer.invoke('vocals-isolate', audioPath, options),
   vocalsLookup: (audioPath) => ipcRenderer.invoke('vocals-lookup', audioPath),
