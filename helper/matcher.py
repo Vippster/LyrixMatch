@@ -326,20 +326,11 @@ def _spread_words(display_words, span):
     return [{'w': w, 't': round(i * step, 2), 'e': round((i + 1) * step, 2)} for i, (w, _) in enumerate(display_words)]
 
 
-def fill_words(lines, asr_words, duration=None, min_matched=0.5):
-    """Word times for lyric lines whose start times are already known (and are kept as they are).
-    lines: [{"index", "time", "text"}] in any order. asr_words: [{"word","start","end"}].
-    Each line is only matched against the words heard between its own start and the next line's,
-    so repeated choruses cannot be confused with each other.
-    Returns [{"index","time","words":[{"w","t","e"}],"wordConfidence","estimated"}] in time order;
-    "estimated" means too little was heard and the words were spread evenly instead."""
+def fill_slots(lines, duration=None):
+    """[(line, t0, t1)] for the timed lines that have words, in time order. A line's slot runs from
+    its own time to the next line's; the last one gets FILL_LAST_LINE seconds (inside the song)."""
     timed = sorted((l for l in lines if l.get('time') is not None and tokenize(l.get('text', ''))),
                    key=lambda l: float(l['time']))
-    heard = []
-    for w in asr_words:
-        toks = tokenize(w.get('word', ''))
-        if toks:
-            heard.append((toks, float(w['start']), float(w.get('end', w['start']))))
     out = []
     for k, line in enumerate(timed):
         t0 = float(line['time'])
@@ -349,12 +340,37 @@ def fill_words(lines, asr_words, duration=None, min_matched=0.5):
             t1 = t0 + FILL_LAST_LINE
             if duration:
                 t1 = max(t0 + 0.5, min(t1, float(duration)))
+        out.append((line, t0, t1))
+    return out
+
+
+def fill_words(lines, asr_words, duration=None, min_matched=0.5, per_line=None):
+    """Word times for lyric lines whose start times are already known (and are kept as they are).
+    lines: [{"index", "time", "text"}] in any order. asr_words: [{"word","start","end"}].
+    Each line is only matched against the words heard between its own start and the next line's,
+    so repeated choruses cannot be confused with each other.
+    per_line: optional {line index: [{"word","start","end"}]} - words found for that line alone
+    (by a forced aligner); used instead of asr_words for the lines it covers.
+    Returns [{"index","time","words":[{"w","t","e"}],"wordConfidence","estimated"}] in time order;
+    "estimated" means too little was heard and the words were spread evenly instead."""
+    def flatten(words):
+        out = []
+        for w in words:
+            toks = tokenize(w.get('word', ''))
+            if toks:
+                out.append((toks, float(w['start']), float(w.get('end', w['start']))))
+        return out
+
+    heard = flatten(asr_words)
+    out = []
+    for line, t0, t1 in fill_slots(lines, duration):
         span = max(0.1, t1 - t0)
         display = _display_words(line['text'])
         line_tokens = tokenize(line['text'])
+        source = flatten(per_line[line['index']]) if per_line is not None and line['index'] in per_line else heard
         # Heard tokens inside this line's slot, flattened with their word's times.
         win_tokens, win_times, win_ends = [], [], []
-        for toks, s, e in heard:
+        for toks, s, e in source:
             if t0 - FILL_LEAD <= s < t1:
                 for tok in toks:
                     win_tokens.append(tok)

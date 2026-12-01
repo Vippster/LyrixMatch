@@ -536,6 +536,7 @@ const modelsRoot = () => (app.isPackaged ? path.join(process.resourcesPath, 'mod
 const turboDir = () => path.join(modelsRoot(), 'whisper-turbo');
 const whisperDir = turboDir; // one speech model for everything: timing, matching and dictation
 const demucsHome = () => path.join(modelsRoot(), 'demucs');
+const qwenAlignerDir = () => path.join(modelsRoot(), 'qwen3-forced-aligner'); // Qwen3-ForcedAligner-0.6B: word timings
 
 function resolveAlignHelper() {
   const exe = isWin ? 'lyrix-align.exe' : 'lyrix-align';
@@ -590,6 +591,7 @@ function vocalCacheInfo() {
 }
 
 function turboInstalled() { return fsSync.existsSync(path.join(turboDir(), 'model.bin')); }
+function qwenAlignerInstalled() { return fsSync.existsSync(path.join(qwenAlignerDir(), 'config.json')); }
 function whisperInstalled() { return fsSync.existsSync(path.join(whisperDir(), 'model.bin')); }
 function demucsWeightsInstalled() {
   const dir = path.join(demucsHome(), 'hub', 'checkpoints');
@@ -627,7 +629,7 @@ ipcMain.handle('auto-align-status', () => {
   if (!helper) dictationMissing.push('the Auto-Align helper');
   if (!dictation) dictationMissing.push('the Whisper large-v3-turbo dictation model');
   if (!demucs) dictationMissing.push('the Demucs vocal model');
-  return { ready: helper && whisper && demucs, helper, whisper, demucs, missing, dictation, dictationReady: helper && dictation && demucs, dictationMissing };
+  return { ready: helper && whisper && demucs, helper, whisper, demucs, missing, dictation, dictationReady: helper && dictation && demucs, dictationMissing, qwenAligner: qwenAlignerInstalled() };
 });
 
 ipcMain.handle('auto-align-cancel', () => {
@@ -732,12 +734,14 @@ ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options 
   const linesTmp = path.join(os.tmpdir(), `lyrix-fill-${process.pid}-${Date.now()}.json`);
   await fs.writeFile(linesTmp, JSON.stringify(lines), 'utf8');
   const args = ['--fill-words', '--audio', audioPath, '--lines-json', linesTmp, '--model-dir', whisperDir(), '--separate', ...helperCommonArgs(options)];
+  // Qwen3 forced aligner unless Whisper was chosen; Whisper is also the fallback when the model is missing.
+  if (options.wordAligner !== 'whisper' && qwenAlignerInstalled()) args.push('--aligner', 'qwen3', '--aligner-dir', qwenAlignerDir());
   if (options.language) args.push('--language', String(options.language));
   const res = await runHelperJob(event, args, () => fs.unlink(linesTmp).catch(() => {}));
   if (!res.ok) return res;
   const r = res.result;
   rememberVocals(audioPath, r.vocals);
-  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
+  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, aligner: r.aligner || 'whisper', language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
 });
 
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.

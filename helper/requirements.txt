@@ -19,5 +19,9 @@ nvidia-cublas-cu12
 nvidia-cudnn-cu12
 nvidia-cuda-nvrtc-cu12
 
+# Word aligner: Qwen3-ForcedAligner-0.6B (model fetched by `build_helper.py --fetch-aligner`).
+# Installed with torch/torchaudio/numpy held at the versions above (see build_helper.setup).
+qwen-asr==0.0.6
+
 # Build tool
 pyinstaller

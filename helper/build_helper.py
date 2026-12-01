@@ -5,11 +5,12 @@ Run from the helper folder with Python 3.12 (64-bit):
     py -3.12 build_helper.py --setup      # once: makes .venv and installs the pinned libraries
     py -3.12 build_helper.py              # builds dist\\lyrix-align and runs its self-test
     py -3.12 build_helper.py --models     # also copies the speech + Demucs models into model\\
+    py -3.12 build_helper.py --fetch-aligner --no-build   # once: downloads Qwen3-ForcedAligner (~1.8 GB)
     py -3.12 build_helper.py --cpu        # with --setup: CPU-only PyTorch (smaller, no NVIDIA support)
 
 The output layout is what main.js expects:
     helper\\dist\\lyrix-align\\lyrix-align.exe          (development: npm start)
-    helper\\model\\whisper-turbo\\, helper\\model\\demucs\\hub\\checkpoints\\
+    helper\\model\\whisper-turbo\\, helper\\model\\demucs\\hub\\checkpoints\\, helper\\model\\qwen3-forced-aligner\\
 electron-builder copies both into <resources>\\helper and <resources>\\models for the installed app.
 """
 import argparse
@@ -27,6 +28,8 @@ NAME = 'lyrix-align'
 IS_WIN = os.name == 'nt'
 TORCH_INDEX = 'https://download.pytorch.org/whl/cu126'
 NVIDIA_PKGS = ('cublas', 'cudnn', 'cuda_nvrtc')
+ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B'
+ALIGNER_DIR = os.path.join(HERE, 'model', 'qwen3-forced-aligner')
 
 
 def venv_python():
@@ -67,7 +70,13 @@ def setup(cpu):
         index = ['--extra-index-url', TORCH_INDEX]
     run(pip + index + [torch])
     run(pip + index + ['--no-deps', torchaudio])
-    run(pip + list(req.values()))
+    # Hold the versions the shipped helper was built with, so nothing below (qwen-asr pulls in
+    # transformers and friends) quietly swaps PyTorch or numpy for another build.
+    constraints = os.path.join(WORK, 'constraints.txt')
+    os.makedirs(WORK, exist_ok=True)
+    with open(constraints, 'w', encoding='utf-8') as f:
+        f.write('\n'.join([torch, torchaudio, req['numpy']]) + '\n')
+    run(pip + index + ['-c', constraints] + list(req.values()))
     print('\nSetup done. Now run:  py -3.12 build_helper.py')
 
 
@@ -90,6 +99,9 @@ def build():
          '--collect-submodules', 'demucs', '--collect-data', 'demucs',   # remote\\files.txt, *.yaml
          '--collect-binaries', 'ctranslate2',
          '--collect-all', 'av',
+         '--collect-all', 'qwen_asr',                    # Qwen3-ForcedAligner code and its data files
+         '--collect-submodules', 'transformers',         # transformers imports its parts lazily
+         '--recursive-copy-metadata', 'qwen-asr',        # transformers checks its dependencies' versions
          os.path.join(HERE, 'align.py')])
     # NVIDIA runtime for CTranslate2: align.add_cuda_library_paths() looks in <bundle>\\nvidia\\*\\bin
     sp = site_packages(py)
@@ -114,6 +126,17 @@ def selftest(exe):
         sys.exit('Self-test FAILED - the bundle cannot load everything it needs.')
     probe = subprocess.run([exe, '--probe'], capture_output=True, text=True, encoding='utf-8', timeout=600)
     print('Self-test passed.', probe.stdout.strip().splitlines()[-1] if probe.stdout.strip() else '')
+    if os.path.isfile(os.path.join(ALIGNER_DIR, 'config.json')):
+        print('\nQwen3 aligner check (loads the model and aligns a test clip)...', flush=True)
+        p = subprocess.run([exe, '--qwen-check', ALIGNER_DIR], capture_output=True, text=True, encoding='utf-8', timeout=900)
+        lines = [l for l in p.stdout.splitlines() if l.strip().startswith('{')]
+        report = json.loads(lines[-1]) if lines else {'ok': False, 'error': p.stderr[-3000:] or 'printed nothing'}
+        if not report.get('ok'):
+            sys.exit(f"Qwen3 aligner check FAILED: {report.get('error', report)}")
+        print(f"Qwen3 aligner check passed on {report.get('device')}: {report.get('words')}")
+    else:
+        print('\n(No Qwen3 aligner model in model\\qwen3-forced-aligner yet - skipped its check. '
+              'Get it with: py -3.12 build_helper.py --fetch-aligner --no-build)')
 
 
 def copy_models(app_resources):
@@ -127,6 +150,18 @@ def copy_models(app_resources):
         shutil.copytree(os.path.join(src, sub), os.path.join(dst, sub), dirs_exist_ok=True)
 
 
+def fetch_aligner():
+    """Downloads Qwen3-ForcedAligner-0.6B into model\\qwen3-forced-aligner (kept out of git)."""
+    py = venv_python()
+    if not os.path.exists(py):
+        sys.exit('No build environment yet. Run:  py -3.12 build_helper.py --setup')
+    print(f'Downloading {ALIGNER_REPO} to {ALIGNER_DIR} ...', flush=True)
+    code = ('from huggingface_hub import snapshot_download; '
+            f'snapshot_download(repo_id={ALIGNER_REPO!r}, local_dir={ALIGNER_DIR!r})')
+    run([py, '-c', code])
+    print('Done.')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--setup', action='store_true', help='create .venv and install the pinned libraries')
@@ -134,12 +169,15 @@ def main():
     ap.add_argument('--models', action='store_true', help='copy the models from the installed app into model\\')
     ap.add_argument('--app-resources', default=os.path.join(HERE, '..', '..', 'resources'),
                     help='the installed app\'s resources folder (default: ..\\..\\resources)')
+    ap.add_argument('--fetch-aligner', action='store_true', help='download the Qwen3 word-aligner model into model\\')
     ap.add_argument('--no-build', action='store_true', help='skip the PyInstaller build')
     args = ap.parse_args()
     if args.setup:
         return setup(args.cpu)
     if args.models:
         copy_models(os.path.abspath(args.app_resources))
+    if args.fetch_aligner:
+        fetch_aligner()
     if not args.no_build:
         selftest(build())
 

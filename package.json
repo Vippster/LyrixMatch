@@ -45,6 +45,11 @@
       {
         "from": "helper/model/demucs",
         "to": "models/demucs"
+      },
+      {
+        "from": "helper/model/qwen3-forced-aligner",
+        "to": "models/qwen3-forced-aligner",
+        "filter": ["**/*", "!.cache/**"]
       }
     ],
     "win": {

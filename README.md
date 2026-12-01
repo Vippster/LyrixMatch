@@ -9,9 +9,10 @@ AI work: Whisper speech recognition (faster-whisper) and Demucs vocal isolation.
 | --- | --- |
 | `main.js`, `preload.js`, `renderer/`, `vendor/` | The Electron app |
 | `helper/align.py`, `matcher.py`, `onsets.py` | The Auto-Align helper (Python 3.12) |
+| `helper/qwen_align.py` | Word timings with Qwen3-ForcedAligner-0.6B (used by Add Word Timings) |
 | `helper/tests/` | Automated tests (no models needed) |
 | `helper/build_helper.py` | Builds `lyrix-align.exe` with PyInstaller and self-tests it |
-| `helper/model/` | Models, not in git (~0.9 GB) |
+| `helper/model/` | Models, not in git (~0.9 GB, plus ~1.8 GB for the Qwen3 aligner) |
 | `recovery/` | Evidence from the Dec 2026 source recovery: original bytecode and notes |
 
 ## Run the tests
@@ -31,6 +32,7 @@ Needs Python 3.12 64-bit (`py -3.12`), about 10 GB of disk for the build environ
 cd helper
 py -3.12 build_helper.py --setup               # once: .venv + pinned libraries (NVIDIA build)
 py -3.12 build_helper.py --models --no-build   # once: copy models from the installed app
+py -3.12 build_helper.py --fetch-aligner --no-build   # once: download the Qwen3 word aligner
 py -3.12 build_helper.py                       # build dist\lyrix-align + self-test
 ```
 

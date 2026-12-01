@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from matcher import align_lines, split_into_lines, hallucination_kind, fill_words
+from matcher import align_lines, split_into_lines, hallucination_kind, fill_words, fill_slots
 from onsets import snap_lines, drop_silent_words
 
 global WINDOW, CACHE_DIR, DEVICE, VOCALS_PATH, VOCAL_SAMPLES, SNAP
@@ -24,7 +24,7 @@ WINDOW = None        # (start, end) seconds when only part of the song is proces
 CACHE_DIR = None     # where each song's isolated vocals are kept
 DEVICE = 'auto'      # 'auto' (graphics card if usable) or 'cpu'
 VOCALS_PATH = None   # cached vocals file for this song, reported back to the app
-USED = {'separate': 'cpu', 'transcribe': 'cpu'}
+USED = {'separate': 'cpu', 'transcribe': 'cpu', 'align': None}
 CACHE_VERSION = 'htdemucs-v1'
 
 
@@ -291,7 +291,7 @@ def selftest():
     """Imports everything the helper needs and reports what is broken. build_helper.py runs this on the
     finished bundle, so a bundle that cannot start is caught when it is built, not on song number one."""
     errors = {}
-    for mod in ('numpy', 'av', 'ctranslate2', 'faster_whisper', 'torch', 'torchaudio', 'demucs.pretrained', 'demucs.apply'):
+    for mod in ('numpy', 'av', 'ctranslate2', 'faster_whisper', 'torch', 'torchaudio', 'demucs.pretrained', 'demucs.apply', 'qwen_asr'):
         try:
             __import__(mod)
         except BaseException as e:
@@ -611,6 +611,8 @@ def fill_words_main(args):
         lines = json.load(f)
     if not lines:
         fail('failed', 'There are no timed lines to add word times to.')
+    if args.aligner == 'qwen3' and not args.words_json:
+        return fill_words_qwen(args, lines)
     prompt = ' '.join(str(l.get('text', '')).strip() for l in lines if str(l.get('text', '')).strip())[:600]
     if args.words_json:
         with open(args.words_json, encoding='utf-8') as f:
@@ -627,6 +629,84 @@ def fill_words_main(args):
     emit({'type': 'result', 'fill': True, 'lines': result, 'language': language, 'duration': duration,
           'wordsHeard': len(words), 'estimated': sum(1 for l in result if l['estimated']),
           'device': USED, 'vocals': VOCALS_PATH})
+
+
+def fill_words_qwen(args, lines):
+    """Word times from Qwen3-ForcedAligner, one line slot at a time on the isolated vocals.
+    No speech recognition is needed: the words are already known, only their timing is not."""
+    import qwen_align
+    if not (args.aligner_dir and os.path.isdir(args.aligner_dir)):
+        fail('model_missing', f'The Qwen3 word aligner was not found at {args.aligner_dir!r}.')
+    if not args.audio:
+        fail('failed', '--audio is required')
+    emit({'type': 'progress', 'stage': 'loading', 'percent': 0})
+    if args.separate:
+        log('isolating vocals')
+        samples = separate_vocals(args.audio)
+    else:
+        samples = slice_window(decode_audio_fallback(args.audio, rate=16000, channels=1))
+    offset = WINDOW[0] if WINDOW else 0.0
+    duration = offset + len(samples) / 16000.0
+    slots = fill_slots(lines, duration)
+    language = qwen_align.language_name(args.language)
+    attempts = ['cuda', 'cpu'] if torch_cuda() else ['cpu']
+    per_line, failures, last_err = None, 0, None
+    for device in attempts:
+        model = None
+        try:
+            emit({'type': 'progress', 'stage': 'loading', 'percent': 0})
+            log(f'loading Qwen3 aligner on {device} from {args.aligner_dir}')
+            model = qwen_align.load_aligner(args.aligner_dir, device)
+            log('Qwen3 aligner loaded')
+            emit({'type': 'progress', 'stage': 'aligning', 'percent': 0})
+            per_line, failures = qwen_align.align_slots(
+                model, slots, samples, offset, language,
+                progress=lambda p: emit({'type': 'progress', 'stage': 'aligning', 'percent': p}))
+            if slots and failures and not per_line:
+                raise RuntimeError(f'none of the {failures} lines could be aligned')
+            USED['align'] = device
+            last_err = None
+            break
+        except SystemExit:
+            raise
+        except Exception as e:
+            last_err, per_line = e, None
+            log(f'Qwen3 aligner failed on {device}: {e}')
+            if device == 'cuda':
+                model = None
+                try:
+                    import torch
+                    torch.cuda.empty_cache()
+                except Exception:
+                    pass
+                emit({'type': 'progress', 'stage': 'loading', 'percent': 0, 'note': f'graphics card failed ({e}); using the CPU'})
+                continue
+    if per_line is None:
+        fail('align_failed', f'The Qwen3 word aligner failed: {last_err}')
+    if failures:
+        log(f'{failures} line(s) could not be aligned; their words will be spaced evenly')
+    emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
+    result = fill_words(lines, [], duration, per_line=per_line)
+    emit({'type': 'result', 'fill': True, 'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration,
+          'wordsHeard': sum(len(v) for v in per_line.values()), 'estimated': sum(1 for l in result if l['estimated']),
+          'device': USED, 'vocals': VOCALS_PATH})
+
+
+def qwen_check(model_dir):
+    """Build check: load Qwen3-ForcedAligner from `model_dir` and align a short synthetic clip.
+    Proves the bundle has everything the aligner needs at run time, not just at import time."""
+    import numpy as np
+    import qwen_align
+    device = 'cuda' if torch_cuda() else 'cpu'
+    try:
+        model = qwen_align.load_aligner(model_dir, device)
+        t = np.arange(2 * 16000) / 16000.0
+        clip = (0.1 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        res = model.align(audio=[(clip, 16000)], text=['hello world'], language=['English'])
+        words = qwen_align._to_words(res[0], 0.0, 2.0)
+        emit({'type': 'qwen-check', 'ok': len(words) > 0, 'device': device, 'words': words})
+    except Exception as e:
+        emit({'type': 'qwen-check', 'ok': False, 'device': device, 'error': f'{type(e).__name__}: {e}'})
 
 
 def watch_parent(pid):
@@ -684,6 +764,9 @@ def main():
     ap.add_argument('--fetch-demucs', action='store_true', help='download the Demucs weights and exit')
     ap.add_argument('--fill-words', action='store_true', help='add word times to lines that are already timed (line times are kept)')
     ap.add_argument('--lines-json', help='with --fill-words: [{index,time,text}] of the timed lines')
+    ap.add_argument('--aligner', choices=['whisper', 'qwen3'], default='whisper', help='with --fill-words: what times the words')
+    ap.add_argument('--aligner-dir', help='with --aligner qwen3: folder holding Qwen3-ForcedAligner-0.6B')
+    ap.add_argument('--qwen-check', metavar='DIR', help='build check: load the Qwen3 aligner from DIR and align a test clip')
     args = ap.parse_args()
     global WINDOW, CACHE_DIR, DEVICE, SNAP
     SNAP = bool(args.snap_onsets)
@@ -706,6 +789,8 @@ def main():
         return probe()
     if args.fetch_demucs:
         return fetch_demucs()
+    if args.qwen_check:
+        return qwen_check(args.qwen_check)
 
     if args.isolate:
         return isolate_main(args)
