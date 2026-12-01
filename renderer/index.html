@@ -527,6 +527,51 @@
         .le-stamp.untimed { color: #71717a; font-weight: 500; font-size: 0.95em; }
         .le-nudge { padding: 6px 14px; border-radius: 8px; font-size: 0.9em; }
         .le-rel { font-size: 0.75em; color: rgba(255,255,255,0.4); min-height: 1.2em; font-variant-numeric: tabular-nums; }
+        /* ── Word View: see (and play) each line's word timings ── */
+        .word-view {
+            background: #030305; border: 1px solid var(--border-color); border-radius: 12px; height: 500px; /* matched to the left panel */
+            display: flex; flex-direction: column; padding: 14px 22px 16px; box-sizing: border-box; gap: 10px; outline: none; overflow: hidden;
+        }
+        .wv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 0.75em; color: rgba(255,255,255,0.45); }
+        .wv-summary b { color: #fff; font-weight: 700; }
+        .wv-summary .wv-warn { color: #f0a030; }
+        .wv-nav { display: flex; gap: 6px; }
+        .wv-nav button { padding: 4px 10px; border-radius: 8px; font-size: 0.95em; }
+        .wv-stage { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; min-height: 0; }
+        .wv-ctx { text-align: center; color: rgba(255,255,255,0.28); font-size: 0.95em; min-height: 1.3em; white-space: pre-wrap; max-width: 100%; }
+        .wv-line { font-size: 1.9em; font-weight: 800; text-align: center; line-height: 1.35; max-width: 100%; white-space: pre-wrap; }
+        .wv-line.plain { color: rgba(255,255,255,0.55); }
+        .wv-w {
+            --p: 0%; cursor: pointer; border-radius: 6px; padding: 0 2px;
+            background-image: linear-gradient(90deg, var(--accent-color) var(--p), rgba(255,255,255,0.32) var(--p));
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+        }
+        .wv-w:hover { outline: 1px dashed rgba(255,255,255,0.25); }
+        .wv-badges { display: flex; gap: 6px; justify-content: center; min-height: 1.4em; font-size: 0.72em; }
+        .wv-badge { padding: 2px 9px; border-radius: 10px; font-weight: 700; letter-spacing: 0.3px; }
+        .wv-badge.est { background: rgba(240,160,48,0.12); color: #f0a030; border: 1px solid #805010; }
+        .wv-badge.none { background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); border: 1px solid var(--border-color); }
+        .wv-badge.ok { background: rgba(80,200,120,0.1); color: #5ccf86; border: 1px solid #2b6b41; }
+        .wv-lane { position: relative; height: 34px; background: #0b0b10; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+        .wv-lane.hidden { display: none; }
+        .wv-block {
+            position: absolute; top: 5px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+            font-size: 0.68em; color: rgba(255,255,255,0.75); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px;
+            line-height: 22px; box-sizing: border-box; cursor: pointer;
+        }
+        .wv-block.done { background: rgba(221,95,141,0.25); border-color: rgba(221,95,141,0.55); color: #fff; }
+        .wv-block.now { background: var(--accent-color); border-color: var(--accent-color); color: #000; font-weight: 700; }
+        .wv-lane.est .wv-block { border-style: dashed; }
+        .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
+        .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
+        .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
+        .wv-chip {
+            display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 7px; background: #0b0b10; border: 1px solid var(--border-color);
+            font-size: 0.75em; cursor: pointer; color: rgba(255,255,255,0.8);
+        }
+        .wv-chip span { color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+        .wv-chip.now { border-color: var(--accent-color); color: #fff; }
+        .wv-hint { text-align: center; font-size: 0.7em; color: rgba(255,255,255,0.3); }
         .le-keys { position: absolute; bottom: 12px; left: 16px; right: 16px; text-align: center; font-size: 0.72em; color: rgba(255,255,255,0.35); line-height: 1.7; }
         .le-keys kbd { background: #17171c; border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 6px; color: #d4d4d8; font-family: inherit; font-size: 0.95em; }
         .export-select-arrow {
@@ -1508,6 +1553,7 @@
                 </button>
                 <button id="fetch-lyrics-sync-btn" class="btn-secondary btn-sm">⌕ Fetch Lyrics</button>
                 <button id="open-lrc-file-btn-sync" class="btn-secondary btn-sm">Import Lyrics</button>
+                <button id="word-view-btn" class="btn-secondary btn-sm" title="Shows each line's word timings: words fill in as they are sung, a timeline of when each word starts and ends, and click any word to hear it">Word View</button>
                 <button id="mode-toggle-btn" class="btn-secondary btn-sm" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time with the arrow keys and fix its words">Line Editor</button>
             </div>
         </div>
@@ -1604,6 +1650,26 @@
                     <div class="le-ctx far" id="le-next2"></div>
                     <div class="le-keys" id="le-keys"><kbd>←</kbd> <kbd>→</kbd> move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s) &nbsp;·&nbsp; <kbd>↑</kbd> <kbd>↓</kbd> previous / next line &nbsp;·&nbsp; <kbd>E</kbd> edit words, <kbd>Enter</kbd> save, <kbd>Esc</kbd> cancel<br><kbd>T</kbd> set this line's time to the playhead &nbsp;·&nbsp; <kbd>R</kbd> replay this line &nbsp;·&nbsp; <kbd>Space</kbd> play / pause</div>
                 </div>
+                <div class="word-view hidden" id="word-view" tabindex="-1">
+                    <div class="wv-top">
+                        <span class="wv-summary" id="wv-summary"></span>
+                        <span class="wv-nav">
+                            <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
+                            <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
+                            <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
+                        </span>
+                    </div>
+                    <div class="wv-stage">
+                        <div class="wv-ctx" id="wv-prev-line"></div>
+                        <div class="wv-line plain" id="wv-line">— no timed lines yet —</div>
+                        <div class="wv-badges" id="wv-badges"></div>
+                        <div class="wv-ctx" id="wv-next-line"></div>
+                    </div>
+                    <div class="wv-lane" id="wv-lane"></div>
+                    <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
+                    <div class="wv-chips" id="wv-chips"></div>
+                    <div class="wv-hint">Click a word to hear it · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · follows the song while it plays</div>
+                </div>
                 <div id="lyric-line-context-menu" class="lyric-line-context-menu hidden">
                     <button data-line-action="dup-above">⧉ Duplicate Line Above</button>
                     <button data-line-action="dup-below">⧉ Duplicate Line Below</button>
@@ -1690,6 +1756,7 @@
     let batchTracks = [];
     let currentTrackIndex = 0;
     let isKaraokeModeActive = false;   // the Line Editor is showing
+    let wordViewActive = false;        // the Word View is showing
     let leFocus = null, leLastActive = -2, leEditing = false, leResumeAfterEdit = false, lePinnedUntil = 0;
     let isSyncingActive = false;
 
@@ -3557,6 +3624,8 @@
             lyricsContainer.style.setProperty('height', h + 'px', 'important');
             const le = document.getElementById('line-editor-view');
             if (le) le.style.setProperty('height', h + 'px', 'important');
+            const wv = document.getElementById('word-view');
+            if (wv) wv.style.setProperty('height', h + 'px', 'important');
         }
     }
     window.addEventListener('resize', matchLyricsContainerHeight);
@@ -4738,6 +4807,7 @@
         renderWaveformDisplayFrame();
 
         if (isKaraokeModeActive) renderLineEditor();
+        if (wordViewActive) renderWordView();
     }
 
     // Line Editor: when a line has word timings, its words light up as they are sung.
@@ -4754,6 +4824,165 @@
             el.appendChild(sp); if (n < stamp.words.length - 1) el.appendChild(document.createTextNode(' '));
         });
     }
+
+    // ── Word View ───────────────────────────────────────────────────────
+    // A third way to look at the lyrics panel (next to the list and the Line Editor), for checking
+    // word timings: the line being sung with each word filling in as it is sung, a timeline of when
+    // every word starts and ends, and each word's time. Click a word to hear it from there.
+    // Follows the song while it plays; Up/Down or the arrows browse lines while paused.
+    let wvFocus = null, wvPinnedUntil = 0, wvRaf = 0, wvSig = '';
+    const wvEls = {
+        view: document.getElementById('word-view'), btn: document.getElementById('word-view-btn'),
+        summary: document.getElementById('wv-summary'), line: document.getElementById('wv-line'),
+        prev: document.getElementById('wv-prev-line'), next: document.getElementById('wv-next-line'),
+        badges: document.getElementById('wv-badges'), lane: document.getElementById('wv-lane'),
+        scale: document.getElementById('wv-scale'), chips: document.getElementById('wv-chips'),
+    };
+    const wvOffset = () => parseFloat(globalOffsetSelector.value) || 0;
+    const wvTimed = () => syncedData.filter(s => Number.isFinite(s.time) && isSyncLine(lyricsLines[s.index])).sort((a, b) => a.time - b.time);
+    const wvClock = (t) => formatLrcTime(Math.max(0, t)).slice(1, -1);
+
+    function setWordViewActive(on) {
+        if (on && isKaraokeModeActive) setLineEditorActive(false);
+        wordViewActive = !!on;
+        wvEls.btn.innerText = on ? 'Back to List' : 'Word View';
+        wvEls.btn.style.borderColor = on ? 'var(--accent-color)' : '';
+        lyricsContainer.classList.toggle('hidden', !!on);
+        wvEls.view.classList.toggle('hidden', !on);
+        if (on) {
+            commitActiveInlineEditIfAny();
+            wvFocus = null; wvSig = '';
+            matchLyricsContainerHeight();
+            renderWordView();
+            wvEls.view.focus({ preventScroll: true });
+            if (!audioEl.paused) wvStartLoop();
+        } else {
+            rebuildProductionDOM();
+            updateVisualFocus();
+        }
+    }
+    function wvStartLoop() {
+        if (wvRaf) return;
+        const tick = () => { wvRaf = 0; if (!wordViewActive) return; renderWordView(); if (!audioEl.paused) wvRaf = requestAnimationFrame(tick); };
+        wvRaf = requestAnimationFrame(tick);
+    }
+    audioEl.addEventListener('play', () => { if (wordViewActive) wvStartLoop(); });
+
+    function wvSummary(timed) {
+        const withWords = timed.filter(s => s.words && s.words.length);
+        const est = withWords.filter(s => s.wordsEstimated).length;
+        if (!timed.length) return 'No timed lines yet — stamp the lines first, then use <b>✦ Add Word Timings</b>.';
+        let html = withWords.length
+            ? `<b>${withWords.length}</b> of ${timed.length} timed lines have word times${est ? ` · <b>${est}</b> estimated` : ''}`
+            : `No word times yet — use <b>✦ Add Word Timings</b>`;
+        if (!wordMode()) html += ` · <span class="wv-warn">word timing is off in Settings, so word times are not exported</span>`;
+        return html;
+    }
+
+    function renderWordView() {
+        if (!wordViewActive) return;
+        const timed = wvTimed();
+        wvEls.summary.innerHTML = wvSummary(timed);
+        if (!timed.length) {
+            wvEls.line.className = 'wv-line plain'; wvEls.line.textContent = '— no timed lines yet —';
+            wvEls.prev.textContent = wvEls.next.textContent = ''; wvEls.badges.innerHTML = '';
+            wvEls.lane.className = 'wv-lane hidden'; wvEls.lane.innerHTML = ''; wvEls.chips.innerHTML = '';
+            wvEls.scale.children[0].textContent = wvEls.scale.children[1].textContent = ''; wvSig = '';
+            return;
+        }
+        const pos = audioEl.currentTime || 0;
+        const active = leActiveAt(pos - wvOffset());
+        if (!audioEl.paused && performance.now() > wvPinnedUntil && active >= 0) wvFocus = active;
+        if (wvFocus === null || !timed.some(s => s.index === wvFocus)) wvFocus = active >= 0 ? active : timed[0].index;
+        const k = timed.findIndex(s => s.index === wvFocus);
+        const st = timed[k], nextSt = timed[k + 1];
+        const words = st.words && st.words.length ? st.words : null;
+        const base = st.time + wvOffset();
+        const span = Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
+
+        // Rebuild the DOM only when the line (or its words) changes; per frame only the fill moves.
+        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}`;
+        if (sig !== wvSig) {
+            wvSig = sig;
+            wvEls.prev.textContent = k > 0 ? lyricsLines[timed[k - 1].index] : '';
+            wvEls.next.textContent = nextSt ? lyricsLines[nextSt.index] : '';
+            wvEls.line.innerHTML = ''; wvEls.lane.innerHTML = ''; wvEls.chips.innerHTML = '';
+            if (!words) {
+                wvEls.line.className = 'wv-line plain'; wvEls.line.textContent = lyricsLines[st.index];
+                wvEls.badges.innerHTML = `<span class="wv-badge none">no word times on this line</span>`;
+                wvEls.lane.className = 'wv-lane hidden';
+                wvEls.scale.children[0].textContent = wvEls.scale.children[1].textContent = '';
+            } else {
+                wvEls.line.className = 'wv-line';
+                wvEls.lane.className = 'wv-lane' + (st.wordsEstimated ? ' est' : '');
+                wvEls.badges.innerHTML = st.wordsEstimated
+                    ? `<span class="wv-badge est">estimated — not heard clearly, words spaced evenly</span>`
+                    : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`;
+                words.forEach((w, n) => {
+                    const seek = (e) => { e.stopPropagation(); wvSeek(base + w.t, true); };
+                    const sp = document.createElement('span'); sp.className = 'wv-w'; sp.textContent = w.w; sp.title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
+                    sp.addEventListener('click', seek);
+                    wvEls.line.appendChild(sp); if (n < words.length - 1) wvEls.line.appendChild(document.createTextNode(' '));
+                    const b = document.createElement('div'); b.className = 'wv-block'; b.textContent = w.w; b.title = sp.title;
+                    b.style.left = `${(w.t / span) * 100}%`; b.style.width = `${Math.max(0.6, ((w.e - w.t) / span) * 100)}%`;
+                    b.addEventListener('click', seek);
+                    wvEls.lane.appendChild(b);
+                    const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(w.w)}<span>${wvClock(st.time + w.t)}</span>`;
+                    c.addEventListener('click', seek);
+                    wvEls.chips.appendChild(c);
+                });
+                const ph = document.createElement('div'); ph.className = 'wv-playhead'; wvEls.lane.appendChild(ph);
+                wvEls.scale.children[0].textContent = wvClock(st.time);
+                wvEls.scale.children[1].textContent = wvClock(st.time + span);
+            }
+        }
+        if (!words) return;
+        // Per-frame: fill each word as it is sung, light the current word, move the playhead.
+        const rel = pos - base;
+        const spans = wvEls.line.querySelectorAll('.wv-w'), blocks = wvEls.lane.querySelectorAll('.wv-block'), chips = wvEls.chips.querySelectorAll('.wv-chip');
+        words.forEach((w, n) => {
+            const p = Math.min(1, Math.max(0, (rel - w.t) / Math.max(0.05, w.e - w.t)));
+            if (spans[n]) spans[n].style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
+            const now = rel >= w.t && rel < w.e, done = rel >= w.e;
+            if (blocks[n]) { blocks[n].classList.toggle('now', now); blocks[n].classList.toggle('done', done && !now); }
+            if (chips[n]) chips[n].classList.toggle('now', now);
+        });
+        const ph = wvEls.lane.querySelector('.wv-playhead');
+        if (ph) { ph.style.display = rel >= 0 && rel <= span ? '' : 'none'; ph.style.left = `${Math.min(100, Math.max(0, (rel / span) * 100))}%`; }
+    }
+    function escapeHtmlForWv(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    function wvSeek(t, play) {
+        if (!audioEl.src) { showToast('No audio loaded for this track yet.', 'warning'); return; }
+        wvPinnedUntil = performance.now() + 900;
+        setCurrentAudioPlayheadPosition(Math.max(0, t - 0.02));
+        if (play && audioEl.paused) audioEl.play().catch(() => {});
+        renderWordView();
+    }
+    function wvMove(dir) {
+        const timed = wvTimed(); if (!timed.length) return;
+        const k = timed.findIndex(s => s.index === wvFocus);
+        const q = Math.min(timed.length - 1, Math.max(0, (k < 0 ? 0 : k) + dir));
+        wvFocus = timed[q].index;
+        wvPinnedUntil = performance.now() + 900;
+        if (audioEl.src) setCurrentAudioPlayheadPosition(Math.max(0, timed[q].time + wvOffset()));
+        renderWordView();
+    }
+    function wvReplay() {
+        const st = wvTimed().find(s => s.index === wvFocus);
+        if (st) wvSeek(st.time + wvOffset(), true);
+    }
+    wvEls.btn.addEventListener('click', () => setWordViewActive(!wordViewActive));
+    document.getElementById('wv-prev').addEventListener('click', () => wvMove(-1));
+    document.getElementById('wv-next').addEventListener('click', () => wvMove(1));
+    document.getElementById('wv-replay').addEventListener('click', wvReplay);
+    wvEls.view.addEventListener('keydown', (e) => {
+        if (e.target !== wvEls.view) return;
+        if (e.code === 'ArrowUp') wvMove(-1);
+        else if (e.code === 'ArrowDown') wvMove(1);
+        else if (e.code === 'KeyR') wvReplay();
+        else return;
+        e.preventDefault(); e.stopPropagation();
+    });
 
     // ── Line Editor ─────────────────────────────────────────────────────
     // The lyric window turns into a one-line-at-a-time editor. The song plays; the focused line follows
@@ -4776,6 +5005,7 @@
     }
     function setLineEditorActive(on) {
         if (on && leEditing) return;
+        if (on && wordViewActive) setWordViewActive(false);
         if (!on && leEditing) leCancelEdit();
         isKaraokeModeActive = !!on;
         modeToggleBtn.innerText = on ? 'Back to List' : 'Line Editor';
@@ -6123,7 +6353,7 @@
             return;
         }
         let stamp = stampOf(index);
-        if (stamp) { stamp.time = hit.time; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
+        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
         else { syncedData.push({ index, time: hit.time, text: lyricsLines[index], ...(wordMode() && hit.words && hit.words.length ? { words: hit.words } : {}) }); syncedData.sort((a, b) => a.index - b.index); }
         unflagLine(index);
         saveCurrentTrackProgress();
@@ -6202,7 +6432,7 @@
             return;
         }
 
-        const wordsBefore = new Map(syncedData.map(s => [s.index, s.words]));
+        const wordsBefore = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated }]));
         const flagsBefore = [...(track.flaggedLines || [])];
         const byIndex = new Map(res.lines.map(r => [r.index, r]));
         const estimated = [];
@@ -6212,7 +6442,7 @@
             if (!r || !r.words || !r.words.length) return;
             s.words = r.words;
             filled++;
-            if (r.estimated) estimated.push(s.index);
+            if (r.estimated) { s.wordsEstimated = true; estimated.push(s.index); } else delete s.wordsEstimated;
         });
         if (estimated.length) track.flaggedLines = Array.from(new Set([...flagsBefore, ...estimated])).sort((a, b) => a - b);
         saveCurrentTrackProgress();
@@ -6228,7 +6458,8 @@
                 syncedData.forEach(s => {
                     if (!wordsBefore.has(s.index)) return;
                     const w = wordsBefore.get(s.index);
-                    if (w) s.words = w; else delete s.words;
+                    if (w.words) s.words = w.words; else delete s.words;
+                    if (w.est) s.wordsEstimated = true; else delete s.wordsEstimated;
                 });
                 track.flaggedLines = flagsBefore;
                 saveCurrentTrackProgress();
