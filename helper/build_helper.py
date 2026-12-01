@@ -89,8 +89,18 @@ def build():
     if not os.path.exists(py):
         sys.exit('No build environment yet. Run:  py -3.12 build_helper.py --setup')
     out_dir = os.path.join(DIST, NAME)
-    if os.path.isdir(out_dir):
-        shutil.rmtree(out_dir)
+    for old in (out_dir, out_dir + '.FAILED'):
+        if os.path.isdir(old):
+            shutil.rmtree(old)
+    sp = site_packages(py)
+    # nagisa (imported by qwen-asr) adds its own folder to sys.path and then imports its parts as
+    # top-level modules (import prepro, import model, from tagger import Tagger). PyInstaller packs
+    # them as nagisa.prepro etc., so ship the plain .py files in nagisa\\ where nagisa looks for them.
+    nagisa_src = []
+    for f in ('model.py', 'prepro.py', 'tagger.py', 'train.py', 'mecab_system_eval.py'):
+        src = os.path.join(sp, 'nagisa', f)
+        if os.path.isfile(src):
+            nagisa_src += ['--add-data', f'{src}{os.pathsep}nagisa']
     run([py, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--console',
          '--name', NAME, '--distpath', DIST, '--workpath', WORK, '--specpath', WORK,
          '--paths', HERE,
@@ -107,9 +117,11 @@ def build():
          # and it loads its dictionary from nagisa\\data when imported.
          '--hidden-import', 'six', '--hidden-import', 'six.moves', '--hidden-import', 'gzip',
          '--collect-data', 'nagisa',
+         *nagisa_src,
+         '--hidden-import', 'logging', '--hidden-import', 'random', '--hidden-import', 'argparse',
+         '--hidden-import', 'codecs', '--hidden-import', 'dynet', '--hidden-import', 'dynet_config',
          os.path.join(HERE, 'align.py')])
     # NVIDIA runtime for CTranslate2: align.add_cuda_library_paths() looks in <bundle>\\nvidia\\*\\bin
-    sp = site_packages(py)
     internal = os.path.join(out_dir, '_internal')
     for pkg in NVIDIA_PKGS:
         src = os.path.join(sp, 'nvidia', pkg)
@@ -118,17 +130,29 @@ def build():
     return os.path.join(out_dir, NAME + ('.exe' if IS_WIN else ''))
 
 
+def lock_out(exe, why):
+    """A bundle that failed its checks is renamed to lyrix-align.FAILED, so the app (which looks
+    for dist\\lyrix-align) can never pick it up by accident."""
+    out_dir = os.path.dirname(exe)
+    try:
+        os.replace(out_dir, out_dir + '.FAILED')
+        note = f'The broken build was renamed to {out_dir}.FAILED so the app will not use it.'
+    except OSError:
+        note = 'Delete dist\\lyrix-align before starting the app - this build does not work.'
+    sys.exit(f'{why}\n{note}')
+
+
 def selftest(exe):
     print('\nSelf-test of the finished bundle...', flush=True)
     p = subprocess.run([exe, '--selftest'], capture_output=True, text=True, encoding='utf-8', timeout=600)
     lines = [l for l in p.stdout.splitlines() if l.strip().startswith('{')]
     if not lines:
-        sys.exit(f'Self-test printed nothing.\n{p.stderr[-3000:]}')
+        lock_out(exe, f'Self-test printed nothing.\n{p.stderr[-3000:]}')
     report = json.loads(lines[-1])
     if not report.get('ok'):
         for mod, err in report.get('errors', {}).items():
             print(f'  {mod}: {err}')
-        sys.exit('Self-test FAILED - the bundle cannot load everything it needs.')
+        lock_out(exe, 'Self-test FAILED - the bundle cannot load everything it needs.')
     probe = subprocess.run([exe, '--probe'], capture_output=True, text=True, encoding='utf-8', timeout=600)
     print('Self-test passed.', probe.stdout.strip().splitlines()[-1] if probe.stdout.strip() else '')
     if os.path.isfile(os.path.join(ALIGNER_DIR, 'config.json')):
@@ -137,7 +161,7 @@ def selftest(exe):
         lines = [l for l in p.stdout.splitlines() if l.strip().startswith('{')]
         report = json.loads(lines[-1]) if lines else {'ok': False, 'error': p.stderr[-3000:] or 'printed nothing'}
         if not report.get('ok'):
-            sys.exit(f"Qwen3 aligner check FAILED: {report.get('error', report)}")
+            lock_out(exe, f"Qwen3 aligner check FAILED: {report.get('error', report)}")
         print(f"Qwen3 aligner check passed on {report.get('device')}: {report.get('words')}")
     else:
         print('\n(No Qwen3 aligner model in model\\qwen3-forced-aligner yet - skipped its check. '
