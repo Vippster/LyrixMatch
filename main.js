@@ -718,6 +718,28 @@ ipcMain.handle('dictate-start', async (event, audioPath, options = {}) => {
   return { ok: true, lines: r.lines || [], language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
 });
 
+// Add word times to lines that are already timed. The line times are sent to the helper and
+// come back unchanged; each line's words are matched only within its own slot of the song.
+ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options = {}) => {
+  if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };
+  const helper = resolveAlignHelper();
+  if (!helper) return { ok: false, code: 'helper_missing', error: 'The Auto-Align helper is not included in this build.' };
+  if (!whisperInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The built-in speech or vocal models are missing from this build.' };
+  if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
+  const lines = (timedLines || []).filter((l) => l && Number.isFinite(l.time) && typeof l.text === 'string' && l.text.trim());
+  if (!lines.length) return { ok: false, code: 'no_lines', error: 'There are no timed lines to add word times to.' };
+
+  const linesTmp = path.join(os.tmpdir(), `lyrix-fill-${process.pid}-${Date.now()}.json`);
+  await fs.writeFile(linesTmp, JSON.stringify(lines), 'utf8');
+  const args = ['--fill-words', '--audio', audioPath, '--lines-json', linesTmp, '--model-dir', whisperDir(), '--separate', ...helperCommonArgs(options)];
+  if (options.language) args.push('--language', String(options.language));
+  const res = await runHelperJob(event, args, () => fs.unlink(linesTmp).catch(() => {}));
+  if (!res.ok) return res;
+  const r = res.result;
+  rememberVocals(audioPath, r.vocals);
+  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
+});
+
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.
 ipcMain.handle('vocals-isolate', async (event, audioPath, options = {}) => {
   if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };

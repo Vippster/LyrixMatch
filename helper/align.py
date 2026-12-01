@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from matcher import align_lines, split_into_lines, hallucination_kind
+from matcher import align_lines, split_into_lines, hallucination_kind, fill_words
 from onsets import snap_lines, drop_silent_words
 
 global WINDOW, CACHE_DIR, DEVICE, VOCALS_PATH, VOCAL_SAMPLES, SNAP
@@ -602,6 +602,33 @@ def isolate_main(args):
     emit({'type': 'result', 'vocals': path, 'device': USED})
 
 
+def fill_words_main(args):
+    """Word times for lines that are already timed. The line times come from the app and are
+    never changed; each line's words are matched only within its own slot of the song."""
+    if not args.lines_json:
+        fail('failed', '--lines-json is required')
+    with open(args.lines_json, encoding='utf-8') as f:
+        lines = json.load(f)
+    if not lines:
+        fail('failed', 'There are no timed lines to add word times to.')
+    prompt = ' '.join(str(l.get('text', '')).strip() for l in lines if str(l.get('text', '')).strip())[:600]
+    if args.words_json:
+        with open(args.words_json, encoding='utf-8') as f:
+            words = json.load(f)
+        language, duration = args.language or '', 0.0
+    else:
+        if not args.audio:
+            fail('failed', '--audio is required')
+        words, language, duration = transcribe(args.audio, args.model_dir, args.language, prompt, args.separate)
+    if WINDOW and WINDOW[0]:
+        words = [{**w, 'start': w['start'] + WINDOW[0], 'end': w['end'] + WINDOW[0]} for w in words]
+    emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
+    result = fill_words(lines, words, duration or None)
+    emit({'type': 'result', 'fill': True, 'lines': result, 'language': language, 'duration': duration,
+          'wordsHeard': len(words), 'estimated': sum(1 for l in result if l['estimated']),
+          'device': USED, 'vocals': VOCALS_PATH})
+
+
 def watch_parent(pid):
     """Exit if the app that started this helper goes away (closed, crashed or killed), so the helper
     never lingers in the background. Checks the app's process directly; it does not touch stdin."""
@@ -655,6 +682,8 @@ def main():
     ap.add_argument('--selftest', action='store_true', help='check that every library the helper needs loads, then exit')
     ap.add_argument('--probe', action='store_true', help='print what this build supports and exit')
     ap.add_argument('--fetch-demucs', action='store_true', help='download the Demucs weights and exit')
+    ap.add_argument('--fill-words', action='store_true', help='add word times to lines that are already timed (line times are kept)')
+    ap.add_argument('--lines-json', help='with --fill-words: [{index,time,text}] of the timed lines')
     args = ap.parse_args()
     global WINDOW, CACHE_DIR, DEVICE, SNAP
     SNAP = bool(args.snap_onsets)
@@ -682,6 +711,8 @@ def main():
         return isolate_main(args)
     if args.dictate:
         return dictate_main(args)
+    if args.fill_words:
+        return fill_words_main(args)
     if not args.lyrics:
         fail('failed', '--lyrics is required')
     with open(args.lyrics, encoding='utf-8') as f:

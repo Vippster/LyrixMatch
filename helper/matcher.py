@@ -233,7 +233,7 @@ def hallucination_kind(text):
     segment (could be sung, so it needs other evidence), or None."""
     t = re.sub(r'[^a-z0-9.\s]', ' ', str(text).lower())
     t = re.sub(r'\s+', ' ', t).strip()
-    if not t:
+    if not t.replace('.', '').strip():  # nothing but dots ("...") is not a lyric either
         return 'credit'
     if _CREDIT_RE.search(t):
         return 'credit'
@@ -298,4 +298,77 @@ def split_into_lines(words, gap=0.7, max_words=9, capital_breaks=True):
             for k in range(i, j + 1):
                 out[k]['confidence'] = min(out[k]['confidence'], 0.3)
         i = j + 1
+    return out
+
+
+# --- Word timings for lines that already have times ("fill words") ----------
+
+FILL_LEAD = 0.3        # heard words may start this much before the line's stamp and still count
+FILL_LAST_LINE = 8.0   # how long the last line may run when nothing follows it (seconds)
+SPREAD_PER_WORD = 0.45 # pace used when words have to be estimated
+
+
+def _display_words(line):
+    """[(display word, [token positions within the line])] - same split as align_lines uses."""
+    out, pos = [], 0
+    for ww in line.split():
+        n = len(tokenize(ww))
+        out.append((ww, list(range(pos, pos + n))))
+        pos += n
+    return out
+
+
+def _spread_words(display_words, span):
+    """Evenly spaced word times across `span` seconds, for lines too little of which was heard."""
+    if not display_words:
+        return []
+    step = min(span / len(display_words), SPREAD_PER_WORD) if span > 0 else SPREAD_PER_WORD
+    return [{'w': w, 't': round(i * step, 2), 'e': round((i + 1) * step, 2)} for i, (w, _) in enumerate(display_words)]
+
+
+def fill_words(lines, asr_words, duration=None, min_matched=0.5):
+    """Word times for lyric lines whose start times are already known (and are kept as they are).
+    lines: [{"index", "time", "text"}] in any order. asr_words: [{"word","start","end"}].
+    Each line is only matched against the words heard between its own start and the next line's,
+    so repeated choruses cannot be confused with each other.
+    Returns [{"index","time","words":[{"w","t","e"}],"wordConfidence","estimated"}] in time order;
+    "estimated" means too little was heard and the words were spread evenly instead."""
+    timed = sorted((l for l in lines if l.get('time') is not None and tokenize(l.get('text', ''))),
+                   key=lambda l: float(l['time']))
+    heard = []
+    for w in asr_words:
+        toks = tokenize(w.get('word', ''))
+        if toks:
+            heard.append((toks, float(w['start']), float(w.get('end', w['start']))))
+    out = []
+    for k, line in enumerate(timed):
+        t0 = float(line['time'])
+        if k + 1 < len(timed):
+            t1 = float(timed[k + 1]['time'])
+        else:
+            t1 = t0 + FILL_LAST_LINE
+            if duration:
+                t1 = max(t0 + 0.5, min(t1, float(duration)))
+        span = max(0.1, t1 - t0)
+        display = _display_words(line['text'])
+        line_tokens = tokenize(line['text'])
+        # Heard tokens inside this line's slot, flattened with their word's times.
+        win_tokens, win_times, win_ends = [], [], []
+        for toks, s, e in heard:
+            if t0 - FILL_LEAD <= s < t1:
+                for tok in toks:
+                    win_tokens.append(tok)
+                    win_times.append(s)
+                    win_ends.append(min(e, t1))
+        pairs = align_words(line_tokens, win_tokens)
+        words = _word_timings(display, pairs, win_times, win_ends, t0, min_matched) if pairs else []
+        heard_frac = round(len(pairs) / len(line_tokens), 3)
+        estimated = not words
+        if estimated:
+            words = _spread_words(display, span)
+        for w in words:  # never run into the next line
+            w['t'] = round(min(w['t'], span), 2)
+            w['e'] = round(min(max(w['e'], w['t']), span), 2)
+        out.append({'index': line['index'], 'time': line['time'], 'words': words,
+                    'wordConfidence': 0.0 if estimated else heard_frac, 'estimated': estimated})
     return out

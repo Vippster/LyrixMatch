@@ -54,6 +54,23 @@ class CliTests(unittest.TestCase):
         self.assertTrue(msgs[-1]['dictation'])
         self.assertEqual([l['text'] for l in msgs[-1]['lines']], ['Hello world', 'Goodbye moon'])
 
+    def test_fill_words_keeps_line_times(self):
+        lines = os.path.join(self.tmp.name, 'lines.json')
+        with open(lines, 'w', encoding='utf-8') as f:
+            json.dump([{'index': 0, 'time': 0.9, 'text': 'Hello world'}, {'index': 2, 'time': 3.95, 'text': 'Goodbye moon'}], f)
+        code, msgs = run('--fill-words', '--lines-json', lines, '--words-json', self.words)
+        self.assertEqual(code, 0)
+        result = msgs[-1]
+        self.assertTrue(result['fill'])
+        self.assertEqual([(l['index'], l['time']) for l in result['lines']], [(0, 0.9), (2, 3.95)])
+        self.assertEqual([w['w'] for w in result['lines'][0]['words']], ['Hello', 'world'])
+        self.assertEqual(result['estimated'], 0)
+
+    def test_fill_words_needs_lines(self):
+        code, msgs = run('--fill-words', '--words-json', self.words)
+        self.assertEqual(code, 1)
+        self.assertEqual(msgs[-1]['message'], '--lines-json is required')
+
     def test_missing_lyrics_is_a_clean_error(self):
         code, msgs = run('--words-json', self.words)
         self.assertEqual(code, 1)

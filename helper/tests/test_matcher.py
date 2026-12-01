@@ -103,10 +103,7 @@ class HallucinationTests(unittest.TestCase):
     def test_empty_text_is_invented(self):
         self.assertEqual(hallucination_kind('  !!  '), 'credit')
 
-    @unittest.expectedFailure
     def test_dots_only_is_invented(self):
-        # Known gap (found during recovery): full stops survive the clean-up, so a segment
-        # that is only "..." is not caught here. To be fixed in Phase 1.
         self.assertEqual(hallucination_kind('  ...  '), 'credit')
 
     def test_bare_thank_you_is_filler(self):

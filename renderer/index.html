@@ -1498,6 +1498,7 @@
             <div class="flex-row-center">
                 <span id="lyrics-source-badge" style="display:none; font-size:0.7em; padding:3px 9px; border-radius:12px; font-weight:800; letter-spacing:0.3px;"></span>
                 <button id="auto-align-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and places a first-pass timestamp on every lyric line. Review and fix afterwards: low-confidence lines are flagged. Click again while it runs to cancel.">✦ Auto-Align Track</button>
+                <button id="fill-words-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and adds a time for every word, keeping each line's existing time exactly as it is (from Auto-Align, an imported .lrc, or stamped by hand). Lines it cannot hear clearly get evenly spaced words and are flagged. Click again while it runs to cancel.">✦ Add Word Timings</button>
                 <button id="vocals-only-btn" class="btn-secondary btn-sm nowrap hidden" aria-pressed="false" title="Plays the isolated singing without the band, and the waveform switches to match. Makes proofreading lyrics much easier. The first time takes a minute or two; after that it is instant.">Vocals only: off</button>
                 <button id="global-edit-lyrics-btn" class="btn-secondary btn-sm flex-row-center" style="gap:6px;" title="Edit entire lyrics sheet">
                     <svg viewBox="0 0 512 512" width="12" height="12" style="stroke: #fff; fill: none; stroke-width: 45;">
@@ -6146,6 +6147,96 @@
         });
     }
     if (!(isElectron && window.lyrix.autoAlignStart)) document.getElementById('ctx-realign-btn').classList.add('hidden');
+
+    // ── Add word timings to lines that are already timed ────────────────
+    // Keeps every line's time exactly as it is (Auto-Align, an imported .lrc, or stamped by hand)
+    // and only adds when each word is sung. Each line is matched against what was heard between
+    // its own stamp and the next one, so repeated choruses cannot be mixed up. Lines that could
+    // not be heard clearly get evenly spaced words and are flagged for review.
+    const fillWordsBtn = document.getElementById('fill-words-btn');
+    const FILL_WORDS_LABEL = fillWordsBtn.innerText;
+    const fillWordsAvailable = isElectron && !!window.lyrix.fillWordsStart;
+    if (fillWordsAvailable) fillWordsBtn.classList.remove('hidden');
+    let fillWordsBusy = false;
+    const stampSignature = (list) => JSON.stringify((list || []).map(s => [s.index, s.time]));
+
+    if (fillWordsAvailable) fillWordsBtn.addEventListener('click', async () => {
+        if (fillWordsBusy) { requestAlignCancel(fillWordsBtn); return; }
+        if (dictateBusy || alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
+        const track = batchTracks[currentTrackIndex];
+        if (!track) return;
+        commitActiveInlineEditIfAny();
+        if (typeof track.fileHandle !== 'string' || !track.fileHandle) { showToast('Adding word timings needs the audio file on disk — relink this track\'s audio first.', 'warning'); return; }
+        const timed = syncedData
+            .filter(s => Number.isFinite(s.time) && isSyncLine(lyricsLines[s.index]))
+            .map(s => ({ index: s.index, time: s.time, text: lyricsLines[s.index] }));
+        if (!timed.length) { showToast('Time the lines first — with Auto-Align, an imported .lrc, or by hand. Word times are then added between those line times.', 'warning', 9000); return; }
+        if (!wordMode()) {
+            const ok = await showConfirmModal('Word timing is switched off in Settings, so word times would not be kept or exported. Switch to word timing (Enhanced LRC) and continue?', { title: 'Turn on word timing?', confirmText: 'Turn on and continue' });
+            if (!ok) return;
+            settings.timingMode = 'word';
+            saveSettings();
+        }
+        const already = syncedData.filter(s => s.words && s.words.length).length;
+        if (already) {
+            const ok = await showConfirmModal(`${already} line${already === 1 ? ' already has' : 's already have'} word times. They will be replaced (you can undo right after). Line times are not changed.`, { title: 'Replace word times?', confirmText: 'Add Word Timings' });
+            if (!ok) return;
+        }
+        if (!(await ensureAlignReady())) return;
+
+        const stampsBefore = stampSignature(syncedData);
+        const linesBefore = [...lyricsLines];
+        fillWordsBusy = true;
+        setAlignBusy('fill');
+        let res;
+        try { res = await withHelperProgress((t) => { fillWordsBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.fillWordsStart(track.fileHandle, timed, helperOptions())); }
+        finally { fillWordsBusy = false; clearAlignBusy(); fillWordsBtn.innerText = FILL_WORDS_LABEL; }
+
+        if (!res.ok) {
+            if (res.code === 'cancelled') showToast('Adding word timings cancelled.', 'info');
+            else showToast(`Adding word timings failed: ${res.error}`, 'error', 9000);
+            return;
+        }
+        if (batchTracks[currentTrackIndex] !== track || stampSignature(syncedData) !== stampsBefore || !sameLines(linesBefore, lyricsLines)) {
+            showToast('The track, its lyrics or its line times changed while listening — result discarded. Run it again.', 'warning', 9000);
+            return;
+        }
+
+        const wordsBefore = new Map(syncedData.map(s => [s.index, s.words]));
+        const flagsBefore = [...(track.flaggedLines || [])];
+        const byIndex = new Map(res.lines.map(r => [r.index, r]));
+        const estimated = [];
+        let filled = 0;
+        syncedData.forEach(s => {
+            const r = byIndex.get(s.index);
+            if (!r || !r.words || !r.words.length) return;
+            s.words = r.words;
+            filled++;
+            if (r.estimated) estimated.push(s.index);
+        });
+        if (estimated.length) track.flaggedLines = Array.from(new Set([...flagsBefore, ...estimated])).sort((a, b) => a - b);
+        saveCurrentTrackProgress();
+        const keepCursor = currentLineIndex;
+        loadTrackIntoWorkspace(currentTrackIndex);
+        currentLineIndex = keepCursor; updateVisualFocus();
+
+        const heardClearly = filled - estimated.length;
+        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'}${estimated.length ? ` — ${heardClearly} heard clearly, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.`, 'success', 12000, {
+            label: 'Undo',
+            onClick: () => {
+                if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }
+                syncedData.forEach(s => {
+                    if (!wordsBefore.has(s.index)) return;
+                    const w = wordsBefore.get(s.index);
+                    if (w) s.words = w; else delete s.words;
+                });
+                track.flaggedLines = flagsBefore;
+                saveCurrentTrackProgress();
+                loadTrackIntoWorkspace(currentTrackIndex);
+                showToast('Previous word times restored.', 'success');
+            }
+        });
+    });
 
     // ── Reviewing flagged lines ─────────────────────────────────────────
     function currentFlaggedLines() {
