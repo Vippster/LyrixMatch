@@ -161,7 +161,8 @@ def run_sofa(sofa_dir, seg_root, dict_path):
     ckpt = next((os.path.join(sofa_dir, 'model', f) for f in sorted(os.listdir(os.path.join(sofa_dir, 'model'))) if f.endswith('.ckpt')), None)
     if not ckpt:
         fail('model_missing', f'No SOFA checkpoint (.ckpt) in {os.path.join(sofa_dir, "model")}.')
-    cmd = [sys.executable, 'infer.py', '--ckpt', ckpt, '--folder', seg_root, '--dictionary', dict_path, '--out_formats', 'TextGrid']
+    launcher = os.path.join(HERE, 'sofa_launch.py')   # infer.py, but reading audio with librosa
+    cmd = [sys.executable, launcher, '--ckpt', ckpt, '--folder', seg_root, '--dictionary', dict_path, '--out_formats', 'TextGrid']
     log('running: ' + ' '.join(cmd))
     emit({'type': 'progress', 'stage': 'aligning', 'percent': -1})
     p = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, encoding='utf-8', errors='replace',

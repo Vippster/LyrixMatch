@@ -24,6 +24,8 @@ FAKE_CMUDICT = textwrap.dedent('''
 # after 0.2 s of silence; sound "l" is held 0.6 s to mimic "llllove".
 FAKE_INFER = textwrap.dedent('''
     import argparse, os
+    import modules.utils.load_wav as lw
+    assert lw.installed_torchaudio is False, 'sofa_launch.py should switch audio loading to librosa'
     ap = argparse.ArgumentParser()
     ap.add_argument('--ckpt'); ap.add_argument('--folder'); ap.add_argument('--dictionary'); ap.add_argument('--out_formats')
     a = ap.parse_args()
@@ -64,6 +66,12 @@ class SofaRefineTests(unittest.TestCase):
         open(os.path.join(self.sofa, 'model', 'combined.ckpt'), 'wb').close()
         with open(os.path.join(self.sofa, 'SOFA', 'infer.py'), 'w') as f:
             f.write(FAKE_INFER)
+        utils = os.path.join(self.sofa, 'SOFA', 'modules', 'utils')
+        os.makedirs(utils)
+        for d in (os.path.dirname(utils), utils):
+            open(os.path.join(d, '__init__.py'), 'w').close()
+        with open(os.path.join(utils, 'load_wav.py'), 'w') as f:
+            f.write('installed_torchaudio = True  # as SOFA sets it when torchaudio imports\n')
         self.fakes = os.path.join(t, 'fakes')
         os.makedirs(self.fakes)
         with open(os.path.join(self.fakes, 'cmudict.py'), 'w') as f:
