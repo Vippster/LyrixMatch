@@ -565,7 +565,6 @@
         .wv-w.wv-part { padding: 0; border-radius: 2px; }
         .wv-word { white-space: nowrap; }
         .wv-div { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(255,255,255,0.6); pointer-events: none; }
-        .wv-badge.sofa { background: rgba(120,140,255,0.12); color: #9aa8ff; border: 1px solid #3a4590; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
         .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
@@ -1668,7 +1667,6 @@
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
-                            <button class="btn-secondary ai-btn hidden" id="wv-sofa" title="EXPERIMENT: times every sound and syllable in each timed line with SOFA (a singing-specific aligner), so held sounds like 'lllllove' fill at their real speed. Line times are not changed. Click again while it runs to cancel.">✦ SOFA (experimental)</button>
                         </span>
                     </div>
                     <div class="wv-stage">
@@ -4930,13 +4928,12 @@
                 wvEls.lane.className = 'wv-lane' + (st.wordsEstimated ? ' est' : '');
                 wvEls.badges.innerHTML = st.wordsEstimated
                     ? `<span class="wv-badge est">estimated — not heard clearly, words spaced evenly</span>`
-                    : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`
-                      + (st.wordsSource === 'sofa' ? ` <span class="wv-badge sofa">SOFA: sounds &amp; syllables</span>` : '');
+                    : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`;
                 words.forEach((w, n) => {
                     const seek = (e) => { e.stopPropagation(); wvSeek(base + w.t, true); };
                     const title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
                     if (w.parts && w.parts.length) {
-                        // Sound-level pieces (SOFA): each fills at its own speed, so a held "llll" fills slowly.
+                        // Pieces of a word (syllables): each fills at its own speed, so a held "daaay" fills slowly.
                         const wrap = document.createElement('span'); wrap.className = 'wv-word';
                         w.parts.forEach(part => {
                             const ps = document.createElement('span'); ps.className = 'wv-w wv-part'; ps.textContent = part.x;
@@ -5010,61 +5007,6 @@
     document.getElementById('wv-prev').addEventListener('click', () => wvMove(-1));
     document.getElementById('wv-next').addEventListener('click', () => wvMove(1));
     document.getElementById('wv-replay').addEventListener('click', wvReplay);
-    // EXPERIMENT: SOFA times every sound and syllable (development builds with helper\sofa set up).
-    const wvSofaBtn = document.getElementById('wv-sofa');
-    const WV_SOFA_LABEL = wvSofaBtn.innerText;
-    let wvSofaBusy = false;
-    if (isElectron && window.lyrix.sofaRefineStart && window.lyrix.autoAlignStatus) {
-        window.lyrix.autoAlignStatus().then(st => { if (st.sofa) wvSofaBtn.classList.remove('hidden'); }).catch(() => {});
-    }
-    wvSofaBtn.addEventListener('click', async () => {
-        if (wvSofaBusy) { requestAlignCancel(wvSofaBtn); return; }
-        if (dictateBusy || alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
-        const track = batchTracks[currentTrackIndex];
-        if (!track) return;
-        if (typeof track.fileHandle !== 'string' || !track.fileHandle) { showToast('SOFA needs the audio file on disk — relink this track\'s audio first.', 'warning'); return; }
-        const timed = syncedData.filter(s => Number.isFinite(s.time) && isSyncLine(lyricsLines[s.index])).map(s => ({ index: s.index, time: s.time, text: lyricsLines[s.index] }));
-        if (!timed.length) { showToast('Time the lines first, then try SOFA.', 'warning'); return; }
-        const stampsBefore = stampSignature(syncedData), linesBefore = [...lyricsLines];
-        wvSofaBusy = true; setAlignBusy('sofa');
-        let res;
-        try { res = await withHelperProgress((t) => { wvSofaBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.sofaRefineStart(track.fileHandle, timed)); }
-        finally { wvSofaBusy = false; clearAlignBusy(); wvSofaBtn.innerText = WV_SOFA_LABEL; }
-        if (!res.ok) {
-            if (res.code === 'cancelled') showToast('SOFA cancelled.', 'info');
-            else showToast(`SOFA failed: ${res.error}`, 'error', 15000);
-            return;
-        }
-        if (batchTracks[currentTrackIndex] !== track || stampSignature(syncedData) !== stampsBefore || !sameLines(linesBefore, lyricsLines)) {
-            showToast('The track, its lyrics or its line times changed meanwhile — SOFA result discarded.', 'warning', 9000); return;
-        }
-        if (res.skipped && res.skipped.length) console.log('[sofa] skipped lines:', res.skipped.map(s => `line ${s.index + 1}: ${s.reason}`).join('\n'));
-        const before = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated, src: s.wordsSource }]));
-        const byIndex = new Map(res.lines.map(r => [r.index, r]));
-        let done = 0;
-        syncedData.forEach(s => {
-            const r = byIndex.get(s.index);
-            if (!r || !r.words || !r.words.length) return;
-            s.words = r.words; s.wordsSource = 'sofa'; delete s.wordsEstimated; done++;
-        });
-        saveCurrentTrackProgress();
-        wvSig = ''; renderWordView();
-        const skipped = (res.skipped || []).length;
-        showToast(`SOFA timed the sounds in ${done} line${done === 1 ? '' : 's'}${skipped ? ` — ${skipped} skipped (kept their word times; details in the developer console)` : ''}. Line times were not changed.`, 'success', 12000, {
-            label: 'Undo',
-            onClick: () => {
-                if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }
-                syncedData.forEach(s => {
-                    const b = before.get(s.index); if (!b) return;
-                    if (b.words) s.words = b.words; else delete s.words;
-                    if (b.est) s.wordsEstimated = true; else delete s.wordsEstimated;
-                    if (b.src) s.wordsSource = b.src; else delete s.wordsSource;
-                });
-                saveCurrentTrackProgress(); wvSig = ''; renderWordView();
-                showToast('Previous word times restored.', 'success');
-            }
-        });
-    });
     wvEls.view.addEventListener('keydown', (e) => {
         if (e.target !== wvEls.view) return;
         if (e.code === 'ArrowUp') wvMove(-1);
