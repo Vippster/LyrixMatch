@@ -6099,7 +6099,7 @@
         if (msg.stage === 'cached') return 'Using remembered vocals';
         if (msg.stage === 'loading') return 'Loading speech model';
         if (msg.stage === 'transcribing') return `Listening ${msg.percent}%`;
-        if (msg.stage === 'aligning') return `Timing words ${msg.percent}%`;
+        if (msg.stage === 'aligning') return msg.percent >= 0 ? `Timing words ${msg.percent}%` : `Timing sounds (${clock})`;
         if (msg.stage === 'matching') return 'Matching lyrics';
         return `Working (${clock})`;
     }
