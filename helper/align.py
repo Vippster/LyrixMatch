@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+"""LyrixMatch auto-align helper.
+
+Usage:
+  lyrix-align --audio SONG.flac --lyrics lyrics.txt --model-dir ./model [--language en]
+  lyrix-align --words-json words.json --lyrics lyrics.txt        (skip transcription; for testing)
+
+Prints one JSON object per line on stdout:
+  {"type":"progress","stage":"loading"|"separating"|"transcribing"|"matching","percent":0-100 (-1 = unknown)}
+  {"type":"result","lines":[{index,time,confidence,interpolated}...],"language":"en","duration":123.4}
+  {"type":"error","code":"model_missing"|"audio_failed"|"failed","message":"..."}
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from matcher import align_lines, split_into_lines, hallucination_kind
+from onsets import snap_lines, drop_silent_words
+
+global WINDOW, CACHE_DIR, DEVICE, VOCALS_PATH, VOCAL_SAMPLES, SNAP
+WINDOW = None        # (start, end) seconds when only part of the song is processed
+CACHE_DIR = None     # where each song's isolated vocals are kept
+DEVICE = 'auto'      # 'auto' (graphics card if usable) or 'cpu'
+VOCALS_PATH = None   # cached vocals file for this song, reported back to the app
+USED = {'separate': 'cpu', 'transcribe': 'cpu'}
+CACHE_VERSION = 'htdemucs-v1'
+
+
+def add_cuda_library_paths():
+    """A GPU build ships NVIDIA's runtime DLLs/.so files inside the bundle (nvidia/*/bin|lib).
+    Make the loader see them before PyTorch or CTranslate2 try to open CUDA."""
+    base = getattr(sys, '_MEIPASS', None)
+    roots = [base] if base else []
+    try:
+        import site
+        roots += site.getsitepackages()
+    except Exception:
+        pass
+    for root in roots:
+        nv = os.path.join(root, 'nvidia')
+        if not os.path.isdir(nv):
+            continue
+        for sub in os.listdir(nv):
+            for leaf in ('bin', 'lib'):
+                d = os.path.join(nv, sub, leaf)
+                if not os.path.isdir(d): continue
+                os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
+                if not hasattr(os, 'add_dll_directory'): continue
+                try:
+                    os.add_dll_directory(d)
+                except OSError:
+                    pass
+
+
+def torch_cuda():
+    if DEVICE == 'cpu':
+        return False
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def ct2_cuda():
+    if DEVICE == 'cpu':
+        return False
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def audio_fingerprint(audio_path):
+    """Content hash of the decoded audio (8 kHz mono, quantised), so the cache survives renaming,
+    moving or re-tagging the file, and a different recording never matches the wrong entry."""
+    import hashlib
+    import numpy as np
+    samples = decode_audio_fallback(audio_path, rate=8000, channels=1)
+    q = np.round(samples * 127).astype(np.int8)
+    h = hashlib.sha1()
+    h.update(CACHE_VERSION.encode())
+    h.update(str(len(q)).encode())
+    h.update(q.tobytes())
+    return h.hexdigest()[:24]
+
+
+def write_wav16(path, samples):
+    import wave
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes((samples.clip(-1.0, 1.0) * 32767).astype('<i2').tobytes())
+
+
+def cached_vocals_path(key):
+    return os.path.join(CACHE_DIR, key + '.wav')
+
+
+def slice_window(samples):
+    """Cut 16 kHz samples down to WINDOW (if any)."""
+    if not WINDOW:
+        return samples
+    lo = int(max(0.0, WINDOW[0]) * 16000)
+    hi = int(WINDOW[1] * 16000) if WINDOW[1] else len(samples)
+    out = samples[lo:hi]
+    if len(out) < 16000:
+        fail('audio_failed', 'That stretch of the song is too short to listen to.')
+    return out
+
+
+VOCAL_SAMPLES = None  # isolated vocals (16 kHz mono) when --separate was used
+SNAP = False          # --snap-onsets
+
+
+def snap_to_vocals(lines):
+    if not SNAP or VOCAL_SAMPLES is None:
+        return 0
+    try:
+        n = snap_lines(lines, VOCAL_SAMPLES, offset=WINDOW[0] if WINDOW else 0.0)
+        log(f'snapped {n} of {len(lines)} line starts to the vocal onsets')
+        return n
+    except Exception as e:
+        log(f'onset snapping skipped: {e}')
+        return 0
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + '\n')
+    sys.stdout.flush()
+
+
+_T0 = __import__('time').time()
+
+
+def log(msg):
+    """Timestamped trace line on stderr; the app saves these to helper.log so a stall can be diagnosed."""
+    try:
+        sys.stderr.write(f"[{__import__('time').time() - _T0:7.1f}s] {msg}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def fail(code, message, status=1):
+    emit({'type': 'error', 'code': code, 'message': message})
+    sys.exit(status)
+
+
+def decode_audio_fallback(path, rate=16000, channels=1):
+    """Decode to float32 samples ourselves, shape (n,) for mono or (channels, n).
+    Used when the installed PyAV is incompatible with faster-whisper's own decoder
+    (PyAV 19 dropped the `metadata_errors` option it passes), and for Demucs input."""
+    import av
+    import numpy as np
+    layout = 'mono' if channels == 1 else 'stereo'
+    resampler = av.audio.resampler.AudioResampler(format='s16', layout=layout, rate=rate)
+    chunks = []
+    container = av.open(path)
+    try:
+        stream = next(s for s in container.streams if s.type == 'audio')
+        def collect(frames):
+            if frames is None:
+                return
+            if not isinstance(frames, (list, tuple)):
+                frames = [frames]
+            for fr in frames:
+                chunks.append(fr.to_ndarray().reshape(-1, channels))
+        for packet in container.demux(stream):
+            for frame in packet.decode():
+                frame.pts = None
+                collect(resampler.resample(frame))
+        collect(resampler.resample(None))
+    finally:
+        container.close()
+    if not chunks:
+        raise RuntimeError('no audio could be decoded from this file')
+    data = np.concatenate(chunks, axis=0).astype(np.float32) / 32768.0
+    return data[:, 0] if channels == 1 else data.T
+
+
+def pin_torch_hub_dir():
+    """Force PyTorch's model cache to <TORCH_HOME>/hub (the app's own folder), whatever
+    the environment says, and return the checkpoints folder path."""
+    import torch
+    home = os.environ.get('TORCH_HOME')
+    if home:
+        torch.hub.set_dir(os.path.join(home, 'hub'))
+    return os.path.join(torch.hub.get_dir(), 'checkpoints')
+
+
+def separate_vocals(audio_path):
+    """Isolate the singing with Demucs (htdemucs) and return 16 kHz mono float32 samples.
+    Heavy: needs `pip install demucs` (pulls in PyTorch). Uses an NVIDIA card when allowed and
+    available, otherwise the CPU. The result is cached per song when a cache folder is given."""
+    global VOCALS_PATH
+    import tempfile
+    import wave
+    import numpy as np
+    key = None
+    if CACHE_DIR:
+        try:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            key = audio_fingerprint(audio_path)
+            hit = cached_vocals_path(key)
+            if os.path.isfile(hit) and os.path.getsize(hit) > 4096:
+                emit({'type': 'progress', 'stage': 'cached', 'percent': 100})
+                USED['separate'] = 'cache'
+                VOCALS_PATH = hit
+                return slice_window(decode_audio_fallback(hit, rate=16000, channels=1))
+        except SystemExit:
+            raise
+        except Exception:
+            key = None
+    try:
+        import torch
+        from demucs.apply import apply_model
+        from demucs.pretrained import get_model
+    except Exception as e:
+        fail('separation_missing', f'Vocal separation needs Demucs (pip install demucs): {e}')
+    emit({'type': 'progress', 'stage': 'separating', 'percent': -1})
+    try:
+        ckpt_dir = pin_torch_hub_dir()
+        # The weights ship with the app; never let Demucs go to the internet for them
+        # in the middle of a song.
+        if not os.path.isdir(ckpt_dir) or not any(f.endswith('.th') for f in os.listdir(ckpt_dir)):
+            fail('separation_missing', f'The built-in Demucs model is missing from {ckpt_dir}.')
+        model = get_model('htdemucs')
+        model.eval()
+        rate = int(model.samplerate)
+        wav = decode_audio_fallback(audio_path, rate=rate, channels=2)
+        windowed = bool(WINDOW)
+        if windowed:
+            lo = int(max(0.0, WINDOW[0]) * rate)
+            hi = int(WINDOW[1] * rate) if WINDOW[1] else wav.shape[1]
+            wav = wav[:, lo:hi]
+            if wav.shape[1] < rate:
+                fail('audio_failed', 'That stretch of the song is too short to listen to.')
+        tensor = torch.from_numpy(np.ascontiguousarray(wav))
+        ref = tensor.mean(0)
+        tensor = (tensor - ref.mean()) / (ref.std() + 1e-08)
+        device = 'cuda' if torch_cuda() else 'cpu'
+        with torch.no_grad():
+            try:
+                out = apply_model(model, tensor[None], device=device, split=True, overlap=0.25, progress=False, num_workers=0)[0]
+            except Exception as e:
+                if device != 'cuda':
+                    raise
+                emit({'type': 'progress', 'stage': 'separating', 'percent': -1, 'note': f'graphics card failed ({e}); using the CPU'})
+                device = 'cpu'
+                model.cpu()
+                out = apply_model(model, tensor[None], device='cpu', split=True, overlap=0.25, progress=False, num_workers=0)[0]
+        USED['separate'] = device
+        out = out * (ref.std() + 1e-08) + ref.mean()
+        vocals = out[model.sources.index('vocals')].mean(0).numpy()
+        vocals = np.clip(vocals, -1.0, 1.0)
+        fd, tmp = tempfile.mkstemp(suffix='.wav')
+        os.close(fd)
+        try:
+            with wave.open(tmp, 'wb') as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(rate)
+                w.writeframes((vocals * 32767).astype('<i2').tobytes())
+            samples = decode_audio_fallback(tmp, rate=16000, channels=1)
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        if key and not windowed:
+            try:
+                part = cached_vocals_path(key) + '.part'
+                write_wav16(part, samples)
+                os.replace(part, cached_vocals_path(key))
+                VOCALS_PATH = cached_vocals_path(key)
+            except Exception:
+                pass
+        return samples
+    except SystemExit:
+        raise
+    except Exception as e:
+        fail('separation_failed', f'Vocal separation failed: {e}')
+
+
+def selftest():
+    """Imports everything the helper needs and reports what is broken. build_helper.py runs this on the
+    finished bundle, so a bundle that cannot start is caught when it is built, not on song number one."""
+    errors = {}
+    for mod in ('numpy', 'av', 'ctranslate2', 'faster_whisper', 'torch', 'torchaudio', 'demucs.pretrained', 'demucs.apply'):
+        try:
+            __import__(mod)
+        except BaseException as e:
+            errors[mod] = f'{type(e).__name__}: {e}'.strip()[:300]
+    emit({'type': 'selftest', 'ok': not errors, 'errors': errors})
+
+
+def probe():
+    """One JSON line: {"type":"probe","demucs":bool}. (Whether the weights are downloaded is
+    checked by the app directly — importing PyTorch just to list a folder is slow.)"""
+    info = {'type': 'probe', 'demucs': False, 'gpu': False, 'gpuName': '', 'ct2Gpu': False}
+    add_cuda_library_paths()
+    try:
+        import demucs
+        import torch
+        info['demucs'] = True
+        info['torchCuda'] = bool(torch.version.cuda)
+        if torch.cuda.is_available():
+            info['gpu'] = True
+            info['gpuName'] = torch.cuda.get_device_name(0)
+    except Exception as e:
+        info['error'] = str(e)
+    try:
+        import ctranslate2
+        info['ct2Gpu'] = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        pass
+    emit(info)
+
+
+CKPT_EXTS = ('.th', '.pt', '.pth')
+MIN_CKPT_BYTES = 5 * 1024 * 1024
+
+
+def _find_checkpoints(roots, max_depth=5, max_files=20000):
+    """Looks for model checkpoint files under the given folders (bounded walk)."""
+    found, seen = [], 0
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        base = root.rstrip('\\/').count(os.sep)
+        for dirpath, dirnames, filenames in os.walk(root):
+            if dirpath.count(os.sep) - base >= max_depth:
+                dirnames[:] = []
+            for fn in filenames:
+                seen += 1
+                if seen > max_files:
+                    return found
+                if not fn.lower().endswith(CKPT_EXTS): continue
+                fp = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(fp) >= MIN_CKPT_BYTES:
+                        found.append(fp)
+                except OSError:
+                    pass
+    return found
+
+
+def _download_htdemucs_directly(ckpt_dir):
+    """Fallback: fetch the htdemucs checkpoint ourselves, using demucs' own file list.
+    The expected SHA-256 prefix is part of the filename ('<sig>-<hashprefix>.th'),
+    so a wrong URL or a corrupted download is rejected, never installed."""
+    import hashlib
+    import re
+    import urllib.request
+    import demucs
+    remote = os.path.join(os.path.dirname(demucs.__file__), 'remote')
+    sig = '955717e8'
+    try:
+        with open(os.path.join(remote, 'htdemucs.yaml'), encoding='utf-8') as f:
+            m = re.search(r"models:\s*\[\s*['\"]?([0-9a-f]{8})", f.read())
+            if m:
+                sig = m.group(1)
+    except OSError:
+        pass
+    rel_names = []
+    with open(os.path.join(remote, 'files.txt'), encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith(sig) or ('/' in line and os.path.basename(line).startswith(sig)):
+                rel_names.append(line)
+    root = (os.environ.get('LYRIX_DEMUCS_ROOT') or 'https://dl.fbaipublicfiles.com/demucs/').rstrip('/') + '/'
+    tried = []
+    for rel in rel_names:
+        base = os.path.basename(rel)
+        want = base.rsplit('.', 1)[0].split('-', 1)[-1]
+        for url in dict.fromkeys([root + rel, root + 'hybrid_transformer/' + base]):
+            tmp = os.path.join(ckpt_dir, base + '.part')
+            try:
+                os.makedirs(ckpt_dir, exist_ok=True)
+                h = hashlib.sha256()
+                with urllib.request.urlopen(url, timeout=60) as resp, open(tmp, 'wb') as out:
+                    while True:
+                        chunk = resp.read(1 << 20)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                        out.write(chunk)
+                if not h.hexdigest().startswith(want):
+                    raise RuntimeError('checksum mismatch')
+                os.replace(tmp, os.path.join(ckpt_dir, base))
+                return [base]
+            except Exception as e:
+                tried.append(f'{url} ({e})')
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+    raise RuntimeError('direct download failed: ' + '; '.join(tried or ["no matching entry in demucs' file list"]))
+
+
+def fetch_demucs():
+    """Gets the htdemucs weights into <TORCH_HOME>/hub/checkpoints and reports where they went."""
+    import shutil
+    emit({'type': 'progress', 'stage': 'downloading', 'percent': -1})
+    notes = []
+    try:
+        ckpt_dir = pin_torch_hub_dir()
+        from demucs.pretrained import get_model
+        get_model('htdemucs')
+    except Exception as e:
+        fail('failed', f'Could not download the vocal-separation model: {e}')
+
+    def have_files():
+        return [f for f in (os.listdir(ckpt_dir) if os.path.isdir(ckpt_dir) else []) if f.endswith(CKPT_EXTS)]
+
+    files = have_files()
+    if not files:
+        home = os.path.expanduser('~')
+        roots = [os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(home, '.cache'), 'torch'),
+                 os.path.join(home, '.cache', 'torch'), os.path.join(home, '.cache', 'demucs'),
+                 os.environ.get('LOCALAPPDATA') and os.path.join(os.environ['LOCALAPPDATA'], 'torch')]
+        for fp in _find_checkpoints([r for r in roots if r]):
+            try:
+                os.makedirs(ckpt_dir, exist_ok=True)
+                shutil.copy2(fp, os.path.join(ckpt_dir, os.path.basename(fp)))
+                notes.append(f'copied {fp}')
+            except OSError as e:
+                notes.append(f'could not copy {fp}: {e}')
+        files = have_files()
+    if not files:
+        try:
+            _download_htdemucs_directly(ckpt_dir)
+        except Exception as e:
+            notes.append(str(e))
+        files = have_files()
+    if not files:
+        try:
+            import demucs
+            import torch
+            info = f"torch {getattr(torch, '__version__', '?')}, demucs at {os.path.dirname(demucs.__file__)}, hub dir {ckpt_dir}"
+        except Exception:
+            info = f'hub dir {ckpt_dir}'
+        fail('failed', f"The model could not be saved ({info}). {' | '.join(notes)}"[:900])
+    emit({'type': 'fetched', 'dir': ckpt_dir, 'files': files})
+
+
+def transcribe(audio, model_dir, language, prompt, separate=False):
+    if not (model_dir and os.path.isdir(model_dir) and os.path.exists(os.path.join(model_dir, 'model.bin'))):
+        fail('model_missing', f'Speech model not found at {model_dir!r}. Run the helper build script to fetch it.')
+    emit({'type': 'progress', 'stage': 'loading', 'percent': 0})
+    log('importing faster-whisper')
+    try:
+        from faster_whisper import WhisperModel
+    except Exception as e:
+        fail('failed', f'faster-whisper is not installed: {e}')
+    log('faster-whisper imported')
+    if separate:
+        log('isolating vocals')
+        audio = separate_vocals(audio)
+        global VOCAL_SAMPLES
+        VOCAL_SAMPLES = audio
+        log('vocals ready')
+        emit({'type': 'progress', 'stage': 'loading', 'percent': 0})
+    threads = max(1, (os.cpu_count() or 4) - 1)
+    log('checking for a graphics card')
+    attempts = ['cuda', 'cpu'] if ct2_cuda() else ['cpu']
+    log(f'will try {attempts}')
+
+    def load(device):
+        log(f'loading speech model on {device} from {model_dir}')
+        if device == 'cuda':
+            m = WhisperModel(model_dir, device='cuda', compute_type='auto')
+        else:
+            m = WhisperModel(model_dir, device='cpu', compute_type='int8', cpu_threads=threads)
+        log('speech model loaded')
+        return m
+
+    last_err = None
+    for n, device in enumerate(attempts):
+        try:
+            model = load(device)
+            emit({'type': 'progress', 'stage': 'transcribing', 'percent': 0})
+            words, info = run_transcription(model, audio, language, prompt)
+            USED['transcribe'] = device
+            last_err = None
+            break
+        except SystemExit:
+            raise
+        except Exception as e:
+            last_err = e
+            if device == 'cuda':
+                emit({'type': 'progress', 'stage': 'loading', 'percent': 0, 'note': f'graphics card failed ({e}); using the CPU'})
+                continue
+    if last_err is not None:
+        fail('audio_failed', f'Could not read or transcribe the audio: {last_err}')
+    if separate and not isinstance(audio, str):
+        try:
+            words, dropped = drop_silent_words(words, audio)
+            if dropped:
+                log(f'dropped {dropped} word(s) heard over silent stretches of the vocals')
+        except Exception as e:
+            log(f'silence check skipped: {e}')
+    return words, info.language, float(info.duration or 0)
+
+
+def run_transcription(model, audio, language, prompt):
+    import inspect
+    try:
+        accepts = set(inspect.signature(model.transcribe).parameters)
+    except (TypeError, ValueError):
+        accepts = set()
+    extra = {}
+    if 'hallucination_silence_threshold' in accepts:
+        extra['hallucination_silence_threshold'] = 1.5
+    if 'no_speech_threshold' in accepts:
+        extra['no_speech_threshold'] = 0.5
+    if 'compression_ratio_threshold' in accepts:
+        extra['compression_ratio_threshold'] = 2.2
+
+    def run(source):
+        segments, info = model.transcribe(
+            source,
+            language=language or None,
+            word_timestamps=True,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            initial_prompt=prompt or None,
+            beam_size=5,
+            **extra,
+        )
+        words = []
+        skipped = 0
+        total = float(info.duration or 0) or 1.0
+        for seg in segments:
+            kind = hallucination_kind(getattr(seg, 'text', ''))
+            no_speech = float(getattr(seg, 'no_speech_prob', 0.0) or 0.0)
+            logprob = float(getattr(seg, 'avg_logprob', 0.0) or 0.0)
+            ratio = float(getattr(seg, 'compression_ratio', 0.0) or 0.0)
+            invented = (kind == 'credit'
+                        or (kind == 'filler' and (no_speech > 0.3 or logprob < -0.6))
+                        or (no_speech > 0.7 and logprob < -0.8)
+                        or ratio > 2.6)
+            if invented:
+                skipped += 1
+                emit({'type': 'progress', 'stage': 'transcribing', 'percent': min(99, int(100 * float(seg.end) / total))})
+                continue
+            for w in seg.words or []:
+                words.append({'word': w.word, 'start': float(w.start), 'end': float(w.end),
+                              'prob': float(getattr(w, 'probability', 1.0) or 0.0)})
+            emit({'type': 'progress', 'stage': 'transcribing', 'percent': min(99, int(100 * float(seg.end) / total))})
+        if skipped:
+            log(f"ignored {skipped} segment(s) that looked invented (credits, 'thank you' over silence, loops)")
+        return words, info
+
+    try:
+        return run(audio)
+    except TypeError as e:
+        # PyAV 19 removed the `metadata_errors` option that faster-whisper passes when it
+        # decodes a file itself. Only that failure is handled here: decode the audio
+        # ourselves and hand Whisper the samples instead of the path.
+        if 'metadata_errors' not in str(e) or not isinstance(audio, str):
+            raise
+        return run(decode_audio_fallback(audio))
+
+
+def dictate_main(args):
+    """Dictation: Whisper (turbo) writes the lyrics from the isolated vocals. Its own word
+    times become the line times, so there is no separate timing pass."""
+    if args.words_json:
+        with open(args.words_json, encoding='utf-8') as f:
+            words = json.load(f)
+        language, duration = args.language or '', 0.0
+    else:
+        if not args.audio:
+            fail('failed', '--audio is required')
+        words, language, duration = transcribe(args.audio, args.model_dir, args.language, None, args.separate)
+    if WINDOW and WINDOW[0]:
+        words = [{**w, 'start': w['start'] + WINDOW[0], 'end': w['end'] + WINDOW[0]} for w in words]
+    emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
+    lines = split_into_lines(words, capital_breaks=not language or language.lower().startswith('en'))
+    snapped = snap_to_vocals(lines)
+    emit({'type': 'result', 'dictation': True, 'snapped': snapped, 'lines': lines, 'language': language,
+          'duration': duration, 'wordsHeard': len(words), 'device': USED, 'vocals': VOCALS_PATH})
+
+
+def isolate_main(args):
+    """Make sure this song's vocals are in the cache and report where they are."""
+    if not args.audio or not CACHE_DIR:
+        fail('failed', '--audio and --cache-dir are required')
+    global WINDOW
+    WINDOW = None
+    separate_vocals(args.audio)
+    key = audio_fingerprint(args.audio)
+    path = cached_vocals_path(key)
+    if not os.path.isfile(path):
+        fail('separation_failed', 'The vocals could not be saved to the cache.')
+    emit({'type': 'result', 'vocals': path, 'device': USED})
+
+
+def watch_parent(pid):
+    """Exit if the app that started this helper goes away (closed, crashed or killed), so the helper
+    never lingers in the background. Checks the app's process directly; it does not touch stdin."""
+    import threading
+    import time
+
+    def alive():
+        if os.name == 'nt':
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+            if not h:
+                return False
+            try:
+                return k32.WaitForSingleObject(h, 0) == 258  # WAIT_TIMEOUT: still running
+            finally:
+                k32.CloseHandle(h)
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def wait():
+        while True:
+            time.sleep(3)
+            try:
+                if not alive():
+                    os._exit(3)
+            except Exception:
+                return
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--audio')
+    ap.add_argument('--lyrics', required=False, help='text file, one lyric line per line (blank lines kept)')
+    ap.add_argument('--model-dir')
+    ap.add_argument('--language')
+    ap.add_argument('--words-json', help='precomputed [{word,start,end}] — skips transcription')
+    ap.add_argument('--separate', action='store_true', help='isolate vocals with Demucs before transcribing (slow)')
+    ap.add_argument('--window-start', type=float, help='only process audio from this second (re-align one line)')
+    ap.add_argument('--window-end', type=float, help='only process audio up to this second')
+    ap.add_argument('--dictate', action='store_true', help='write the lyrics from what is sung (no lyrics needed)')
+    ap.add_argument('--cache-dir', help="folder where each song's isolated vocals are remembered")
+    ap.add_argument('--device', choices=['auto', 'cpu', 'cuda'], default='auto', help='auto = NVIDIA graphics card if usable')
+    ap.add_argument('--isolate', action='store_true', help='only isolate the vocals (and cache them), then exit')
+    ap.add_argument('--snap-onsets', action='store_true', help='move each line start to the nearest real vocal onset')
+    ap.add_argument('--parent-pid', type=int, default=0, help='exit when this process (the app) goes away')
+    ap.add_argument('--selftest', action='store_true', help='check that every library the helper needs loads, then exit')
+    ap.add_argument('--probe', action='store_true', help='print what this build supports and exit')
+    ap.add_argument('--fetch-demucs', action='store_true', help='download the Demucs weights and exit')
+    args = ap.parse_args()
+    global WINDOW, CACHE_DIR, DEVICE, SNAP
+    SNAP = bool(args.snap_onsets)
+    if args.parent_pid:
+        watch_parent(args.parent_pid)
+    try:
+        import faulthandler
+        faulthandler.dump_traceback_later(45, repeat=True, file=sys.stderr)
+    except Exception:
+        pass
+    log('helper started')
+    CACHE_DIR = args.cache_dir or None
+    DEVICE = 'cpu' if args.device == 'cpu' else 'auto'
+    add_cuda_library_paths()
+    if args.window_start is not None or args.window_end is not None:
+        WINDOW = (args.window_start or 0.0, args.window_end or 0.0)
+    if args.selftest:
+        return selftest()
+    if args.probe:
+        return probe()
+    if args.fetch_demucs:
+        return fetch_demucs()
+
+    if args.isolate:
+        return isolate_main(args)
+    if args.dictate:
+        return dictate_main(args)
+    if not args.lyrics:
+        fail('failed', '--lyrics is required')
+    with open(args.lyrics, encoding='utf-8') as f:
+        lines = f.read().split('\n')
+    # The lyrics themselves make the best prompt: Whisper spells names and slang the same way.
+    prompt = ' '.join(l.strip() for l in lines if l.strip())[:600]
+
+    if args.words_json:
+        with open(args.words_json, encoding='utf-8') as f:
+            words = json.load(f)
+        language, duration = args.language or '', 0.0
+    else:
+        if not args.audio:
+            fail('failed', '--audio is required')
+        words, language, duration = transcribe(args.audio, args.model_dir, args.language, prompt, args.separate)
+
+    if WINDOW and WINDOW[0]:
+        words = [{**w, 'start': w['start'] + WINDOW[0], 'end': w['end'] + WINDOW[0]} for w in words]
+    emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
+    result = align_lines(lines, words, duration or None)
+    snapped = snap_to_vocals(result)
+    heard = ''.join(w['word'] if w['word'].startswith(' ') else ' ' + w['word'] for w in words).strip()
+    emit({'type': 'result', 'lines': result, 'language': language, 'duration': duration, 'wordsHeard': len(words), 'snapped': snapped, 'heardPreview': heard[:1500], 'device': USED, 'vocals': VOCALS_PATH})
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:
+        fail('failed', str(e))

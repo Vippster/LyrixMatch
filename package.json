@@ -1,0 +1,32 @@
+{
+  "name": "lyrixmatch-desktop",
+  "version": "2.0.0",
+  "description": "LyrixMatch Studio — desktop build (Electron)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "cd helper && python -m unittest discover -s tests",
+    "build:helper": "cd helper && py -3.12 build_helper.py",
+    "dist": "electron-builder --win",
+    "dist:dir": "electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "32.3.3",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.lyrixmatch.studio",
+    "productName": "LyrixMatch Studio",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "package.json", "renderer/**", "vendor/**"],
+    "extraResources": [
+      { "from": "build/icon.ico", "to": "icon.ico" },
+      { "from": "helper/dist/lyrix-align", "to": "helper/lyrix-align" },
+      { "from": "helper/model/whisper-turbo", "to": "models/whisper-turbo" },
+      { "from": "helper/model/demucs", "to": "models/demucs" }
+    ],
+    "win": { "icon": "build/icon.ico", "target": ["nsis"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

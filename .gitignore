@@ -1,0 +1,16 @@
+# Dependencies and build output
+node_modules/
+dist/
+helper/.venv/
+helper/build/
+helper/dist/
+__pycache__/
+*.pyc
+!recovery/*.pyc
+
+# Models (about 0.9 GB) - copy them with: py -3.12 helper\build_helper.py --models --no-build
+helper/model/
+
+# OS clutter
+Thumbs.db
+.DS_Store

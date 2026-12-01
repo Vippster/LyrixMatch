@@ -1,0 +1,23 @@
+# Versions taken from the shipped lyrix-align.exe (Dec 2026), so a rebuild behaves the same.
+# Python 3.12, 64-bit. Installed by `python build_helper.py --setup` (which handles the
+# PyTorch index and the torch/torchaudio quirk below) - not meant for a plain `pip install -r`.
+
+numpy==2.2.6
+av==19.0.1
+ctranslate2==4.8.3
+faster-whisper==1.2.1
+demucs==4.1.0
+
+# PyTorch CUDA 12.6 build, from https://download.pytorch.org/whl/cu126
+# NOTE: the shipped bundle pairs torch 2.14.1 with torchaudio 2.11.0. That pairing worked,
+# but torchaudio normally insists on the matching torch, so it is installed with --no-deps.
+torch==2.14.1+cu126
+torchaudio==2.11.0+cu126
+
+# NVIDIA runtime DLLs for CTranslate2 on the graphics card (copied into the bundle's nvidia\ folder)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+nvidia-cuda-nvrtc-cu12
+
+# Build tool
+pyinstaller
