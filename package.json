@@ -18,15 +18,47 @@
   "build": {
     "appId": "com.lyrixmatch.studio",
     "productName": "LyrixMatch Studio",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "package.json", "renderer/**", "vendor/**"],
-    "extraResources": [
-      { "from": "build/icon.ico", "to": "icon.ico" },
-      { "from": "helper/dist/lyrix-align", "to": "helper/lyrix-align" },
-      { "from": "helper/model/whisper-turbo", "to": "models/whisper-turbo" },
-      { "from": "helper/model/demucs", "to": "models/demucs" }
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "renderer/**",
+      "vendor/**"
     ],
-    "win": { "icon": "build/icon.ico", "target": ["nsis"] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "helper/dist/lyrix-align",
+        "to": "helper/lyrix-align"
+      },
+      {
+        "from": "helper/model/whisper-turbo",
+        "to": "models/whisper-turbo"
+      },
+      {
+        "from": "helper/model/demucs",
+        "to": "models/demucs"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "allowScripts": {
+    "electron@32.3.3": true
   }
 }
