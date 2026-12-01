@@ -128,6 +128,83 @@ class FillWithAlignerTests(unittest.TestCase):
         self.assertFalse(out[0]['estimated'])
 
 
+class SyllablePassTests(unittest.TestCase):
+    LINE = [{'index': 0, 'time': 10.0, 'text': 'Love today'}]
+
+    def pass_one(self, lines, model):
+        slots = fill_slots(lines, 60.0)
+        per_line, _ = qwen_align.align_slots(model, slots, SONG)
+        return slots, fill_words(lines, [], 60.0, per_line=per_line)
+
+    def test_word_keeps_its_span_and_gets_syllables_inside(self):
+        model = FakeAligner()
+        slots, result = self.pass_one(self.LINE, model)
+        love, today = result[0]['words']
+        self.assertEqual((today['t'], today['e']), (0.7, 1.1))
+        n = qwen_align.add_syllables(model, result, slots, SONG, cmu=None)
+        self.assertEqual(n, 1)
+        self.assertNotIn('parts', love)                       # one syllable: left alone
+        parts = today['parts']
+        self.assertEqual([p['x'] for p in parts], ['to', 'day'])
+        self.assertEqual((parts[0]['t'], parts[-1]['e']), (0.7, 1.1))   # pass 1 span kept
+        # the fake puts "day" after the word's pass-1 end, so the boundary is scaled inside: 0.7 + 0.4 * 5/9
+        self.assertEqual(parts[0]['e'], 0.92)
+        self.assertEqual(parts[1]['t'], 0.92)
+        self.assertEqual(today['syl'], parts)
+
+    def test_punctuation_stays_on_the_display_syllables(self):
+        model = FakeAligner()
+        lines = [{'index': 0, 'time': 10.0, 'text': '"Beautiful!"'}]
+        slots, result = self.pass_one(lines, model)
+        self.assertEqual(qwen_align.add_syllables(model, result, slots, SONG, cmu=None), 1)
+        parts = result[0]['words'][0]['parts']
+        self.assertEqual([p['x'] for p in parts], ['"Beau', 'ti', 'ful!"'])
+
+    def test_word_placed_elsewhere_by_the_syllable_pass_is_left_alone(self):
+        # the stand-in spaces every piece 0.5 s apart, so in pass 2 "today" lands well after
+        # where pass 1 put it - that word must keep its plain word timing
+        model = FakeAligner()
+        slots, result = self.pass_one([{'index': 0, 'time': 10.0, 'text': 'Beautiful, today!'}], model)
+        qwen_align.add_syllables(model, result, slots, SONG, cmu=None)
+        beautiful, today = result[0]['words']
+        self.assertEqual(''.join(p['x'] for p in beautiful['parts']), 'Beautiful,')
+        self.assertNotIn('parts', today)
+
+    def test_lines_without_long_words_are_not_sent(self):
+        model = FakeAligner()
+        slots, result = self.pass_one([{'index': 0, 'time': 10.0, 'text': 'Hold me now'}], model)
+        calls = len(model.calls)
+        self.assertEqual(qwen_align.add_syllables(model, result, slots, SONG, cmu=None), 0)
+        self.assertEqual(len(model.calls), calls)
+
+    def test_estimated_lines_are_left_alone(self):
+        model = FakeAligner()
+        slots, result = self.pass_one(self.LINE, model)
+        result[0]['estimated'] = True
+        self.assertEqual(qwen_align.add_syllables(model, result, slots, SONG, cmu=None), 0)
+
+    def test_failed_syllable_alignment_keeps_the_words(self):
+        slots, result = self.pass_one(self.LINE, FakeAligner())
+        before = [dict(w) for w in result[0]['words']]
+        self.assertEqual(qwen_align.add_syllables(FakeAligner(fail_texts={'Love to day'}), result, slots, SONG, cmu=None), 0)
+        self.assertEqual(result[0]['words'], before)
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_inside_the_word_used_as_is(self):
+        self.assertEqual(qwen_align._boundaries(10.0, 11.0, [(10.0, 10.3), (10.4, 11.0)]), [10.4])
+
+    def test_shifted_word_is_scaled_into_the_span(self):
+        # boundary at 11.2 is past the word's end (11.0): keep its proportion (1.2 of 2.0 s) inside 10.0-11.0
+        self.assertEqual(qwen_align._boundaries(10.0, 11.0, [(10.0, 10.5), (11.2, 12.0)]), [10.6])
+
+    def test_word_somewhere_else_is_rejected(self):
+        self.assertIsNone(qwen_align._boundaries(10.0, 11.0, [(20.0, 20.3), (20.4, 21.0)]))
+
+    def test_out_of_order_is_rejected(self):
+        self.assertIsNone(qwen_align._boundaries(10.0, 11.0, [(10.6, 10.8), (10.2, 10.5)]))
+
+
 class HelperModeTests(unittest.TestCase):
     """align.fill_words_qwen with audio decoding, the model loader and output stubbed out."""
     def setUp(self):
@@ -143,7 +220,7 @@ class HelperModeTests(unittest.TestCase):
         align.emit, align.decode_audio_fallback, align.torch_cuda, qwen_align.load_aligner, align.WINDOW, align.log = self.saved
 
     def args(self, **kw):
-        a = dict(aligner='qwen3', aligner_dir=self.dir, audio='song.flac', separate=False, language='en', words_json=None)
+        a = dict(aligner='qwen3', aligner_dir=self.dir, audio='song.flac', separate=False, language='en', words_json=None, syllables=False)
         a.update(kw)
         return types.SimpleNamespace(**a)
 
@@ -168,6 +245,15 @@ class HelperModeTests(unittest.TestCase):
         align.fill_words_qwen(self.args(), LINES)
         self.assertTrue(any('graphics card failed' in m.get('note', '') for m in self.msgs))
         self.assertEqual(self.msgs[-1]['device']['align'], 'cpu')
+
+    def test_syllable_pass_adds_syllables(self):
+        align.torch_cuda = lambda: False
+        qwen_align.load_aligner = lambda d, device: FakeAligner()
+        align.fill_words_qwen(self.args(syllables=True), [{'index': 0, 'time': 10.0, 'text': 'Love today'}])
+        result = self.msgs[-1]
+        self.assertEqual(result['syllableWords'], 1)
+        today = result['lines'][0]['words'][1]
+        self.assertEqual([p['x'] for p in today['parts']], ['to', 'day'])
 
     def test_missing_model_folder_is_a_clean_error(self):
         with self.assertRaises(SystemExit):

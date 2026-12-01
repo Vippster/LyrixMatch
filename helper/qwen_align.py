@@ -104,3 +104,90 @@ def align_slots(model, slots, samples, offset=0.0, language='English', progress=
         if progress:
             progress(min(99, int(100 * min(len(jobs), k + batch) / max(1, len(jobs)))))
     return per_line, failures
+
+
+# ── Second pass: syllables ────────────────────────────────────────────────────
+
+MIN_OVERLAP = 0.5    # the syllable pass must put a word at least half on top of where pass 1 did
+MIN_SYLLABLE = 0.03  # shortest syllable kept (seconds)
+
+
+def _clean_unit(text):
+    """What Qwen3 itself keeps of a piece of text (letters, digits, apostrophes)."""
+    import unicodedata
+    return ''.join(ch for ch in text if ch == "'" or unicodedata.category(ch)[0] in 'LN')
+
+
+def _syllable_plan(words, cmu):
+    """[(display syllables, unit texts)] per word, and the line's syllable text for Qwen3.
+    A word whose syllables cannot all be sent on their own is sent whole."""
+    import syllables
+    plan, units = [], []
+    for w in words:
+        parts = syllables.split_word(w['w'], cmu)
+        texts = [_clean_unit(p) for p in parts]
+        if len(parts) < 2 or not all(texts):
+            parts, texts = [w['w']], [_clean_unit(w['w'])]
+        plan.append((parts, texts))
+        units += [t for t in texts if t]
+    return plan, ' '.join(units)
+
+
+def _boundaries(w0, w1, unit_times):
+    """Inner syllable boundaries for one word, in song seconds, or None if not plausible.
+    w0/w1: the word's span from pass 1 (kept). unit_times: [(start, end)] from the syllable pass."""
+    starts = [s for s, _ in unit_times]
+    if any(b < a for a, b in zip(starts, starts[1:])):
+        return None
+    inner = starts[1:]
+    if all(w0 + MIN_SYLLABLE <= b <= w1 - MIN_SYLLABLE for b in inner):
+        return inner
+    # The syllable pass placed the word a little differently: keep its proportions, inside pass 1's span.
+    u0, u1 = unit_times[0][0], max(e for _, e in unit_times)
+    overlap = min(u1, w1) - max(u0, w0)
+    if u1 - u0 <= 0 or w1 - w0 <= 0 or overlap < MIN_OVERLAP * (w1 - w0):
+        return None
+    return [w0 + (b - u0) / (u1 - u0) * (w1 - w0) for b in inner]
+
+
+def add_syllables(model, result, slots, samples, offset=0.0, language='English', cmu=None, progress=None, batch=BATCH):
+    """Second pass: times the syllables of multi-syllable words. Each word keeps its start and
+    end from pass 1; only the boundaries inside it come from this pass, and a word whose syllable
+    times are not plausible is left as it was. Adds "parts" and "syl" ([{"x","t","e"}], times
+    relative to the line like the word's own) to those words. Returns how many words got them."""
+    slot_of = {line['index']: (t0, t1) for line, t0, t1 in slots}
+    jobs, plans = [], {}
+    for r in result:
+        if r.get('estimated') or not r.get('words') or r['index'] not in slot_of:
+            continue
+        plan, text = _syllable_plan(r['words'], cmu)
+        if not any(len(parts) > 1 for parts, _ in plan):
+            continue
+        t0, t1 = slot_of[r['index']]
+        jobs.append(({'index': r['index'], 'text': text}, t0, t1))
+        plans[r['index']] = (r, plan)
+    if not jobs:
+        return 0
+    per_line, _ = align_slots(model, jobs, samples, offset, language, progress=progress, batch=batch)
+    done = 0
+    for idx, (r, plan) in plans.items():
+        items = per_line.get(idx)
+        if not items or len(items) != sum(len(texts) for _, texts in plan):
+            continue
+        line_time, k = float(r['time']), 0
+        for w, (parts, texts) in zip(r['words'], plan):
+            unit_times = [(it['start'], it['end']) for it in items[k:k + len(texts)]]
+            k += len(texts)
+            if len(parts) < 2:
+                continue
+            w0, w1 = line_time + w['t'], line_time + w['e']
+            inner = _boundaries(w0, w1, unit_times)
+            if inner is None:
+                continue
+            edges = [w0] + inner + [w1]
+            pieces = [{'x': p, 't': round(edges[j] - line_time, 2), 'e': round(edges[j + 1] - line_time, 2)}
+                      for j, p in enumerate(parts)]
+            w['parts'] = pieces
+            w['syl'] = [dict(p) for p in pieces]
+            done += 1
+    return done

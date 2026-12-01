@@ -23,5 +23,8 @@ nvidia-cuda-nvrtc-cu12
 # Installed with torch/torchaudio/numpy held at the versions above (see build_helper.setup).
 qwen-asr==0.0.6
 
+# Syllables: CMU Pronouncing Dictionary (word -> sounds), used to split words into syllables.
+cmudict
+
 # Build tool
 pyinstaller

@@ -714,13 +714,16 @@ ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options 
   await fs.writeFile(linesTmp, JSON.stringify(lines), 'utf8');
   const args = ['--fill-words', '--audio', audioPath, '--lines-json', linesTmp, '--model-dir', whisperDir(), '--separate', ...helperCommonArgs(options)];
   // Qwen3 forced aligner unless Whisper was chosen; Whisper is also the fallback when the model is missing.
-  if (options.wordAligner !== 'whisper' && qwenAlignerInstalled()) args.push('--aligner', 'qwen3', '--aligner-dir', qwenAlignerDir());
+  if (options.wordAligner !== 'whisper' && qwenAlignerInstalled()) {
+    args.push('--aligner', 'qwen3', '--aligner-dir', qwenAlignerDir());
+    if (options.syllables !== false) args.push('--syllables');
+  }
   if (options.language) args.push('--language', String(options.language));
   const res = await runHelperJob(event, args, () => fs.unlink(linesTmp).catch(() => {}));
   if (!res.ok) return res;
   const r = res.result;
   rememberVocals(audioPath, r.vocals);
-  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, aligner: r.aligner || 'whisper', language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
+  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, aligner: r.aligner || 'whisper', syllableWords: r.syllableWords || 0, language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
 });
 
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.

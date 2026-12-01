@@ -9,7 +9,8 @@ AI work: Whisper speech recognition (faster-whisper) and Demucs vocal isolation.
 | --- | --- |
 | `main.js`, `preload.js`, `renderer/`, `vendor/` | The Electron app |
 | `helper/align.py`, `matcher.py`, `onsets.py` | The Auto-Align helper (Python 3.12) |
-| `helper/qwen_align.py` | Word timings with Qwen3-ForcedAligner-0.6B (used by Add Word Timings) |
+| `helper/qwen_align.py` | Word (and syllable) timings with Qwen3-ForcedAligner-0.6B (used by Add Word Timings) |
+| `helper/syllables.py` | Splits words into syllables (CMU Pronouncing Dictionary, spelling rules as backup) |
 | `helper/tests/` | Automated tests (no models needed) |
 | `helper/build_helper.py` | Builds `lyrix-align.exe` with PyInstaller and self-tests it |
 | `helper/model/` | Models, not in git (~0.9 GB, plus ~1.8 GB for the Qwen3 aligner) |

@@ -650,7 +650,7 @@ def fill_words_qwen(args, lines):
     slots = fill_slots(lines, duration)
     language = qwen_align.language_name(args.language)
     attempts = ['cuda', 'cpu'] if torch_cuda() else ['cpu']
-    per_line, failures, last_err = None, 0, None
+    per_line, failures, last_err, aligner = None, 0, None, None
     for device in attempts:
         model = None
         try:
@@ -666,6 +666,7 @@ def fill_words_qwen(args, lines):
                 raise RuntimeError(f'none of the {failures} lines could be aligned')
             USED['align'] = device
             last_err = None
+            aligner = model
             break
         except SystemExit:
             raise
@@ -687,9 +688,24 @@ def fill_words_qwen(args, lines):
         log(f'{failures} line(s) could not be aligned; their words will be spaced evenly')
     emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
     result = fill_words(lines, [], duration, per_line=per_line)
+    syllable_words = 0
+    if args.syllables:
+        # Second pass: syllables inside multi-syllable words. Anything that goes wrong here only
+        # means no syllables - the word times from the first pass are already in `result`.
+        try:
+            import syllables
+            cmu = syllables.load_cmu()
+            log('syllable pass' + ('' if cmu else ' (no pronouncing dictionary: spelling rules only)'))
+            emit({'type': 'progress', 'stage': 'syllables', 'percent': 0})
+            syllable_words = qwen_align.add_syllables(
+                aligner, result, slots, samples, offset, language, cmu,
+                progress=lambda p: emit({'type': 'progress', 'stage': 'syllables', 'percent': p}))
+            log(f'syllables timed in {syllable_words} word(s)')
+        except Exception as e:
+            log(f'syllable pass skipped: {e}')
     emit({'type': 'result', 'fill': True, 'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration,
           'wordsHeard': sum(len(v) for v in per_line.values()), 'estimated': sum(1 for l in result if l['estimated']),
-          'device': USED, 'vocals': VOCALS_PATH})
+          'syllableWords': syllable_words, 'device': USED, 'vocals': VOCALS_PATH})
 
 
 def qwen_check(model_dir):
@@ -704,7 +720,12 @@ def qwen_check(model_dir):
         clip = (0.1 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
         res = model.align(audio=[(clip, 16000)], text=['hello world'], language=['English'])
         words = qwen_align._to_words(res[0], 0.0, 2.0)
-        emit({'type': 'qwen-check', 'ok': len(words) > 0, 'device': device, 'words': words})
+        import syllables
+        cmu = syllables.load_cmu()
+        sample = syllables.split_word('beautiful', cmu)
+        ok = len(words) > 0 and cmu is not None and len(sample) == 3
+        emit({'type': 'qwen-check', 'ok': ok, 'device': device, 'words': words, 'syllables': '·'.join(sample),
+              **({} if cmu is not None else {'error': 'the CMU pronouncing dictionary (cmudict) is missing from the bundle'})})
     except Exception as e:
         emit({'type': 'qwen-check', 'ok': False, 'device': device, 'error': f'{type(e).__name__}: {e}'})
 
@@ -766,6 +787,7 @@ def main():
     ap.add_argument('--lines-json', help='with --fill-words: [{index,time,text}] of the timed lines')
     ap.add_argument('--aligner', choices=['whisper', 'qwen3'], default='whisper', help='with --fill-words: what times the words')
     ap.add_argument('--aligner-dir', help='with --aligner qwen3: folder holding Qwen3-ForcedAligner-0.6B')
+    ap.add_argument('--syllables', action='store_true', help='with --aligner qwen3: also time the syllables inside words')
     ap.add_argument('--qwen-check', metavar='DIR', help='build check: load the Qwen3 aligner from DIR and align a test clip')
     args = ap.parse_args()
     global WINDOW, CACHE_DIR, DEVICE, SNAP

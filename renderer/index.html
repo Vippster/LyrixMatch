@@ -1273,6 +1273,10 @@
                         </select>
                         <span class="settings-field-hint" id="word-aligner-hint"></span>
                     </label>
+                    <label class="settings-checkbox-label">
+                        <input type="checkbox" id="setting-syllables" style="width:auto; margin:0;">
+                        Also time the syllables inside longer words (to·day, beau·ti·ful), so a held syllable fills at its real speed (Qwen3 engine)
+                    </label>
                     <div class="engine-list">
                         <div class="engine-row">
                             <div class="engine-info">
@@ -5622,6 +5626,7 @@
         exportSectionLabels: false,    // keep [Chorus]-style labels in .lrc/.txt exports
         timingMode: 'line',            // 'line' = one time per line, 'word' = also a time for every word (Enhanced LRC)
         wordAligner: 'qwen3',          // what times the words in Add Word Timings: 'qwen3' (forced aligner) or 'whisper'
+        syllableTiming: true,          // Qwen3: also time syllables inside multi-syllable words
     };
     let settings = loadSettings();
     let autosaveTimer = null;
@@ -5740,6 +5745,7 @@
         document.getElementById('setting-export-section-labels').checked = settings.exportSectionLabels;
         document.getElementById('setting-timing-mode').value = settings.timingMode;
         document.getElementById('setting-word-aligner').value = settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3';
+        document.getElementById('setting-syllables').checked = settings.syllableTiming !== false;
         updateWordAlignerHint();
         updateTimingModeHint();
         document.getElementById('setting-pause-after-stamp').checked = settings.pauseAfterStamp;
@@ -5846,6 +5852,7 @@
         settings.exportSectionLabels   = document.getElementById('setting-export-section-labels').checked;
         settings.timingMode            = document.getElementById('setting-timing-mode').value === 'word' ? 'word' : 'line';
         settings.wordAligner           = document.getElementById('setting-word-aligner').value === 'whisper' ? 'whisper' : 'qwen3';
+        settings.syllableTiming        = document.getElementById('setting-syllables').checked;
         settings.pauseAfterStamp       = document.getElementById('setting-pause-after-stamp').checked;
         settings.warnBeforeClose       = document.getElementById('setting-warn-before-close').checked;
         settings.accentColor           = document.getElementById('setting-accent-color').value;
@@ -6041,7 +6048,8 @@
         if (msg.stage === 'cached') return 'Using remembered vocals';
         if (msg.stage === 'loading') return 'Loading speech model';
         if (msg.stage === 'transcribing') return `Listening ${msg.percent}%`;
-        if (msg.stage === 'aligning') return msg.percent >= 0 ? `Timing words ${msg.percent}%` : `Timing sounds (${clock})`;
+        if (msg.stage === 'aligning') return msg.percent >= 0 ? `Timing words ${msg.percent}%` : `Timing words (${clock})`;
+        if (msg.stage === 'syllables') return `Timing syllables ${Math.max(0, msg.percent)}%`;
         if (msg.stage === 'matching') return 'Matching lyrics';
         return `Working (${clock})`;
     }
@@ -6466,7 +6474,7 @@
         fillWordsBusy = true;
         setAlignBusy('fill');
         let res;
-        try { res = await withHelperProgress((t) => { fillWordsBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.fillWordsStart(track.fileHandle, timed, { ...helperOptions(), wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3' })); }
+        try { res = await withHelperProgress((t) => { fillWordsBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.fillWordsStart(track.fileHandle, timed, { ...helperOptions(), wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3', syllables: settings.syllableTiming !== false })); }
         finally { fillWordsBusy = false; clearAlignBusy(); fillWordsBtn.innerText = FILL_WORDS_LABEL; }
 
         if (!res.ok) {
@@ -6501,7 +6509,8 @@
         const heardClearly = filled - estimated.length;
         const engine = res.aligner === 'qwen3' ? 'Qwen3 aligner' : 'Whisper';
         const engineNote = settings.wordAligner !== 'whisper' && res.aligner !== 'qwen3' ? ' (the Qwen3 aligner is not in this build, so Whisper was used)' : '';
-        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.`, 'success', 12000, {
+        const sylNote = res.syllableWords ? `, syllables in ${res.syllableWords} word${res.syllableWords === 1 ? '' : 's'}` : '';
+        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${sylNote}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.`, 'success', 12000, {
             label: 'Undo',
             onClick: () => {
                 if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }

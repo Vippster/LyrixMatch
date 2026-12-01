@@ -105,6 +105,8 @@ def build():
          '--name', NAME, '--distpath', DIST, '--workpath', WORK, '--specpath', WORK,
          '--paths', HERE,
          '--hidden-import', 'matcher', '--hidden-import', 'onsets',
+         '--hidden-import', 'qwen_align', '--hidden-import', 'syllables',
+         '--collect-data', 'cmudict', '--copy-metadata', 'cmudict',   # the dictionary file it reads at run time
          '--collect-data', 'faster_whisper',            # Silero VAD model shipped inside the package
          '--collect-submodules', 'demucs', '--collect-data', 'demucs',   # remote\\files.txt, *.yaml
          '--collect-binaries', 'ctranslate2',
@@ -162,7 +164,7 @@ def selftest(exe):
         report = json.loads(lines[-1]) if lines else {'ok': False, 'error': p.stderr[-3000:] or 'printed nothing'}
         if not report.get('ok'):
             lock_out(exe, f"Qwen3 aligner check FAILED: {report.get('error', report)}")
-        print(f"Qwen3 aligner check passed on {report.get('device')}: {report.get('words')}")
+        print(f"Qwen3 aligner check passed on {report.get('device')}: {report.get('words')} | syllables: {report.get('syllables')}")
     else:
         print('\n(No Qwen3 aligner model in model\\qwen3-forced-aligner yet - skipped its check. '
               'Get it with: py -3.12 build_helper.py --fetch-aligner --no-build)')
