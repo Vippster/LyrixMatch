@@ -1,12 +1,12 @@
 {
   "name": "lyrixmatch-desktop",
   "version": "2.0.0",
-  "description": "LyrixMatch Studio — desktop build (Electron)",
+  "description": "LyrixMatch Studio \u2014 desktop build (Electron)",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "cd helper && python -m unittest discover -s tests",
+    "test": "node tools/check-main.js && cd helper && python -m unittest discover -s tests",
     "build:helper": "cd helper && py -3.12 build_helper.py",
     "dist": "electron-builder --win",
     "dist:dir": "electron-builder --win --dir"
@@ -49,7 +49,10 @@
       {
         "from": "helper/model/qwen3-forced-aligner",
         "to": "models/qwen3-forced-aligner",
-        "filter": ["**/*", "!.cache/**"]
+        "filter": [
+          "**/*",
+          "!.cache/**"
+        ]
       }
     ],
     "win": {

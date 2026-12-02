@@ -592,7 +592,28 @@ function vocalCacheInfo() {
 
 function turboInstalled() { return fsSync.existsSync(path.join(turboDir(), 'model.bin')); }
 function qwenAlignerInstalled() { return fsSync.existsSync(path.join(qwenAlignerDir(), 'config.json')); }
+function whisperInstalled() { return fsSync.existsSync(path.join(whisperDir(), 'model.bin')); }
+function demucsWeightsInstalled() {
+  const dir = path.join(demucsHome(), 'hub', 'checkpoints');
+  try {
+    return fsSync.readdirSync(dir).some((f) => f.endsWith('.th') && fsSync.statSync(path.join(dir, f)).size > 5 * 1024 * 1024);
+  } catch { return false; }
+}
 
+// Windows antivirus / indexers often hold a file open for a moment after it is
+// written, making rename/remove fail with EPERM/EBUSY/EACCES. Retry briefly.
+async function withRetry(fn, attempts = 8) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try { return await fn(); }
+    catch (err) {
+      lastErr = err;
+      if (!['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'].includes(err.code)) throw err;
+      await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
 
 // What is missing, in words a person can act on.
 ipcMain.handle('auto-align-status', () => {
