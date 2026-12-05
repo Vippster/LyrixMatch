@@ -896,6 +896,53 @@
            here, since that causes every other line to reflow/jump as the
            active line's box grows and shrinks during stamping. */
 
+        /* ── Sync screen: side panels outside the main window, dropdown pills ── */
+        #production-workspace-view.workspace-split { grid-template-columns: 1fr; }
+        body.sync-active .container { max-width: 1600px; }
+        .side-panel {
+            display: none; position: fixed; top: 12px; bottom: 12px; width: 290px; overflow-y: auto; z-index: 40;
+            background: #111116; border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; box-sizing: border-box;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.6); transition: transform 0.2s ease;
+        }
+        .side-panel::-webkit-scrollbar { width: 6px; } .side-panel::-webkit-scrollbar-thumb { background: #191921; border-radius: 3px; }
+        body.sync-active .side-panel { display: block; }
+        .side-left { left: 12px; } .side-right { right: 12px; }
+        body.left-closed .side-left { transform: translateX(calc(-100% - 24px)); }
+        body.right-closed .side-right { transform: translateX(calc(100% + 24px)); }
+        .side-card-head { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; }
+        .side-row { display: flex; gap: 6px; margin: 8px 0 6px; } .side-row > button { flex: 1; }
+        .side-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+        .side-stack > button, .side-panel #clear-stamps-btn { width: 100%; justify-content: center; }
+        .side-counter { margin: 6px 0 0; text-align: left; }
+        .side-panel #latency-offset-wrapper select { width: 100% !important; margin-top: 6px; }
+        .panel-tab {
+            display: none; position: fixed; top: calc(50% - 36px); transform: none !important; box-shadow: none !important; z-index: 41; width: 16px; height: 72px; padding: 0;
+            align-items: center; justify-content: center; background: #111116; color: #a1a1aa; border: 1px solid var(--border-color);
+            font-size: 14px; cursor: pointer; transition: left 0.2s ease, right 0.2s ease, color 0.15s;
+        }
+        .panel-tab:hover { color: #fff; border-color: var(--accent-color); background: #18181f; }
+        body.sync-active .panel-tab { display: flex; }
+        .panel-tab-left { left: 302px; border-radius: 0 8px 8px 0; } body.left-closed .panel-tab-left { left: 0; }
+        .panel-tab-right { right: 302px; border-radius: 8px 0 0 8px; } body.right-closed .panel-tab-right { right: 0; }
+        @media (min-width: 1500px) {   /* wide windows: the panels sit beside the main window, not over it */
+            body.sync-active:not(.left-closed) { padding-left: 320px; }
+            body.sync-active:not(.right-closed) { padding-right: 320px; }
+        }
+        .pill-dd { position: relative; display: inline-flex; }
+        .pill-dd-caret { opacity: 0.7; font-size: 0.9em; margin-left: 2px; }
+        .pill-dd-menu {
+            position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 260px; padding: 6px;
+            background: #111116; border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.7);
+            display: flex; flex-direction: column; gap: 2px;
+        }
+        .pill-dd-menu.hidden { display: none; }
+        .pill-dd-menu > button {
+            display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px 8px 26px;
+            background: transparent; border: 1px solid transparent; border-radius: 7px; color: #e4e4e7; font-size: 0.82em; cursor: pointer; position: relative;
+        }
+        .pill-dd-menu > button span { color: #71717a; font-size: 0.9em; font-weight: 400; }
+        .pill-dd-menu > button:hover { background: #18181f; border-color: var(--border-color); }
+        .pill-dd-menu > button[aria-checked="true"]::before { content: '✓'; position: absolute; left: 9px; top: 8px; color: var(--accent-color); font-weight: 800; }
         /* ── UI CHANGE: diff highlight in lrclib search results ── */
         .diff-changed { color: var(--accent-color); font-weight: 800; }
 
@@ -1421,6 +1468,107 @@
 <div id="toast-container"></div>
 <div id="last-saved-indicator" class="hidden"></div>
 
+<aside class="side-panel side-left" id="side-panel-left" aria-label="Track">
+                <div class="panel-sub-card">
+                    <label>Progress</label>
+                    <div class="track-picker-jump-row">
+                        <button id="jump-first-track-btn" class="track-picker-jump-btn" title="Jump to the first track">« First</button>
+                        <button id="jump-last-track-btn" class="track-picker-jump-btn" title="Jump to the last track">Last »</button>
+                    </div>
+                    <div id="track-picker-strip" class="track-picker-strip">
+                        <button id="prev-track-btn" class="track-picker-arrow">‹</button>
+                        <div id="track-picker-chips" class="track-picker-chips"></div>
+                        <button id="next-track-btn" class="track-picker-arrow">›</button>
+                    </div>
+                </div>
+
+                <div class="panel-sub-card">
+                    <label class="side-card-head">Track Info <span id="lyrics-source-badge" style="display:none; font-size:0.7em; padding:3px 9px; border-radius:12px; font-weight:800; letter-spacing:0.3px;"></span></label>
+                    <input type="text" id="active-meta-title" style="margin-bottom: 8px; font-size:0.85em;" placeholder="Song Title">
+                    <input type="text" id="active-meta-artist" style="margin-bottom: 8px; font-size:0.85em;" placeholder="Artist">
+                    <input type="text" id="active-meta-album" style="font-size:0.85em;" placeholder="Album">
+                </div>
+
+                <div class="panel-sub-card">
+                    <label>Playback Speed</label>
+                    <select id="speed-picker" style="font-size: 0.85em; margin-top: 5px;">
+                        <option value="0.5">0.5x — Slow</option>
+                        <option value="0.75">0.75x — Slower</option>
+                        <option value="1.0" selected>1x — Normal</option>
+                        <option value="1.25">1.25x — Faster</option>
+                        <option value="1.5">1.5x — Fast</option>
+                        <option value="2.0">2x — Fastest</option>
+                    </select>
+                </div>
+
+                <div class="panel-sub-card">
+                    <label>Shift All Timestamps</label>
+                    <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
+                        <input type="number" id="mass-shift-amount" value="0.1" step="0.1" min="0.1" style="width:50%; padding:6px; font-size:0.85em; text-align:center; background:#060608; color:#fff; border:1px solid var(--border-color); border-radius:6px; box-sizing:border-box;">
+                        <select id="mass-shift-unit" style="width:50%; padding:6px; font-size:0.82em; background:#060608; color:#fff; border:1px solid var(--border-color); border-radius:6px; box-sizing:border-box;">
+                            <option value="s">s</option>
+                            <option value="ms">ms</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; gap:6px; margin-top:6px;">
+                        <button id="mass-shift-back-btn" class="btn-secondary btn-sm" style="flex:1;">◀ Earlier</button>
+                        <button id="mass-shift-fwd-btn" class="btn-secondary btn-sm" style="flex:1;">Later ▶</button>
+                    </div>
+                </div>
+
+                <div class="panel-sub-card">
+                    <label>Flags</label>
+                    <div class="flag-card-count" id="flag-review-count">No flagged lines</div>
+                    <div style="display:flex; gap:6px;">
+                        <button id="prev-flag-btn" class="btn-secondary btn-sm" style="flex:1;" title="Jump to the previous flagged line and play from just before it ( [ )">‹ Previous</button>
+                        <button id="next-flag-btn" class="btn-secondary btn-sm" style="flex:1;" title="Jump to the next flagged line and play from just before it ( ] )">Next ›</button>
+                    </div>
+                    <button id="clear-flags-btn" class="btn-danger btn-sm" style="width:100%; margin-top:6px;">⚑ Clear Flags</button>
+                </div>
+
+                <button id="save-state-btn" class="btn-secondary btn-sm" style="width: 100%;">Save Progress</button>
+</aside>
+<aside class="side-panel side-right" id="side-panel-right" aria-label="Lyrics and stamps">
+    <div class="panel-sub-card">
+        <label>Stamps</label>
+        <div class="stamp-counter-strip side-counter">
+            <span id="sticky-progress-label" class="stamp-counter-label">0 / 0 lines stamped</span>
+        </div>
+        <div class="side-row"><button id="undo-btn" class="btn-secondary btn-sm">↩ Undo</button><button id="redo-btn" class="btn-secondary btn-sm" disabled>↪ Redo</button></div>
+        <button id="clear-stamps-btn" class="btn-danger btn-sm">✕ Clear Stamps</button>
+    </div>
+    <div class="panel-sub-card">
+        <label>Lyrics</label>
+        <div class="side-stack">
+            <button id="global-edit-lyrics-btn" class="btn-secondary btn-sm flex-row-center" style="gap:6px;" title="Edit entire lyrics sheet">
+                    <svg viewBox="0 0 512 512" width="12" height="12" style="stroke: #fff; fill: none; stroke-width: 45;">
+                        <path id="header-pen-icon-path"/>
+                    </svg>
+                    Edit Lyrics
+                </button>
+            <button id="fetch-lyrics-sync-btn" class="btn-secondary btn-sm">⌕ Fetch Lyrics</button>
+            <button id="open-lrc-file-btn-sync" class="btn-secondary btn-sm">Import Lyrics</button>
+        </div>
+    </div>
+    <div class="panel-sub-card">
+        <label>Listening</label>
+        <div class="side-stack">
+            <button id="vocals-only-btn" class="btn-secondary btn-sm nowrap hidden" aria-pressed="false" title="Plays the isolated singing without the band, and the waveform switches to match. Makes proofreading lyrics much easier. The first time takes a minute or two; after that it is instant.">Vocals only: off</button>
+        </div>
+        <label style="margin-top:12px;">Latency Offset</label>
+        <div class="hidden" id="latency-offset-wrapper">
+            
+            <select id="global-offset" style="width: auto; padding: 4px 8px; background: #060608;">
+                <option value="0" selected>None (0ms)</option>
+                <option value="-0.100">-100ms</option>
+                <option value="-0.150">-150ms</option>
+                <option value="-0.200">-200ms</option>
+            </select>
+        </div>
+    </div>
+</aside>
+<button class="panel-tab panel-tab-left" id="panel-tab-left" title="Hide the track panel" aria-label="Hide the track panel">‹</button>
+<button class="panel-tab panel-tab-right" id="panel-tab-right" title="Hide the lyrics and stamps panel" aria-label="Hide the lyrics and stamps panel">›</button>
 <div class="container">
     <div class="stage-nav">
         <button class="stage-nav-btn stage-active" id="nav-setup-btn">1 · Setup</button>
@@ -1433,15 +1581,7 @@
             <span id="autosave-indicator" style="font-size:0.78em; color:#555;"></span>
             <button id="scrub-cache-btn" class="btn-secondary btn-sm" style="border-color: rgba(255,255,255,0.1); color:#ff6b6b;">Clear Cache</button>
         </div>
-        <div class="flex-row-center hidden" id="latency-offset-wrapper">
-            <label style="margin-left: 15px;">Latency Offset</label>
-            <select id="global-offset" style="width: auto; padding: 4px 8px; background: #060608;">
-                <option value="0" selected>None (0ms)</option>
-                <option value="-0.100">-100ms</option>
-                <option value="-0.150">-150ms</option>
-                <option value="-0.200">-200ms</option>
-            </select>
-        </div>
+        
     </div>
 
     <div class="section hidden" id="first-run-section">
@@ -1552,97 +1692,33 @@
 
     <div class="section hidden" id="sync-section">
         
-        <div class="flex-space" style="margin-bottom: 10px; align-items: center;">
-            <h2 id="workspace-title-header" style="margin:0; font-size: 1.2em; color:#a1a1aa;">Track Workspace</h2>
+        <div class="flex-space sync-header" style="margin-bottom: 10px; align-items: center;">
+            <h2 id="workspace-title-header" class="hidden">Track Workspace</h2>
             <div class="flex-row-center">
-                <span id="lyrics-source-badge" style="display:none; font-size:0.7em; padding:3px 9px; border-radius:12px; font-weight:800; letter-spacing:0.3px;"></span>
                 <button id="auto-align-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and places a first-pass timestamp on every lyric line. Review and fix afterwards: low-confidence lines are flagged. Click again while it runs to cancel.">✦ Auto-Align Track</button>
                 <button id="fill-words-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and adds a time for every word, keeping each line's existing time exactly as it is (from Auto-Align, an imported .lrc, or stamped by hand). Lines it cannot hear clearly get evenly spaced words and are flagged. Click again while it runs to cancel.">✦ Add Word Timings</button>
-                <button id="vocals-only-btn" class="btn-secondary btn-sm nowrap hidden" aria-pressed="false" title="Plays the isolated singing without the band, and the waveform switches to match. Makes proofreading lyrics much easier. The first time takes a minute or two; after that it is instant.">Vocals only: off</button>
-                <button id="global-edit-lyrics-btn" class="btn-secondary btn-sm flex-row-center" style="gap:6px;" title="Edit entire lyrics sheet">
-                    <svg viewBox="0 0 512 512" width="12" height="12" style="stroke: #fff; fill: none; stroke-width: 45;">
-                        <path id="header-pen-icon-path"/>
-                    </svg>
-                    Edit Lyrics
-                </button>
-                <button id="fetch-lyrics-sync-btn" class="btn-secondary btn-sm">⌕ Fetch Lyrics</button>
-                <button id="open-lrc-file-btn-sync" class="btn-secondary btn-sm">Import Lyrics</button>
-                <button id="word-view-btn" class="btn-secondary btn-sm" title="Shows each line's word timings: words fill in as they are sung, a timeline of when each word starts and ends, and click any word to hear it">Word View</button>
-                <button id="mode-toggle-btn" class="btn-secondary btn-sm" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time with the arrow keys and fix its words">Line Editor</button>
+                
+                <button id="word-view-btn" class="btn-secondary btn-sm hidden" title="Shows each line's word timings: words fill in as they are sung, a timeline of when each word starts and ends, and click any word to hear it">Word View</button>
+                <button id="mode-toggle-btn" class="btn-secondary btn-sm hidden" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time with the arrow keys and fix its words">Line Editor</button>
+            </div>
+            <div class="flex-row-center">
+                <div class="pill-dd" id="view-pill">
+                    <button class="btn-secondary btn-sm pill-dd-btn" id="view-pill-btn" aria-haspopup="menu" aria-expanded="false" title="Change how the lyrics are shown">☰ <span id="view-pill-label">List</span> <span class="pill-dd-caret">▾</span></button>
+                    <div class="pill-dd-menu hidden" id="view-pill-menu" role="menu">
+                        <button role="menuitemradio" data-view="list"><b>List</b><span>Every line with its time</span></button>
+                        <button role="menuitemradio" data-view="line"><b>Line Editor</b><span>One line at a time: play it and nudge its time</span></button>
+                        <button role="menuitemradio" data-view="word"><b>Word View</b><span>Word and syllable timing for each line</span></button>
+                    </div>
+                </div>
             </div>
         </div>
 
-        <div class="flex-space" style="margin-bottom: 15px; gap:8px;">
-            <button id="undo-btn" class="btn-secondary btn-sm" style="flex:1;">↩ Undo</button>
-            <button id="redo-btn" class="btn-secondary btn-sm" style="flex:1;" disabled>↪ Redo</button>
-            <button id="clear-stamps-btn" class="btn-danger btn-sm" style="flex:1;">✕ Clear Stamps</button>
-        </div>
+        
 
-        <div class="stamp-counter-strip">
-            <span id="sticky-progress-label" class="stamp-counter-label">0 / 0 lines stamped</span>
-        </div>
+        
 
         <div id="production-workspace-view" class="workspace-split">
-            <div class="control-panel-deck resizable-panel">
-                <div class="panel-sub-card">
-                    <label>Progress</label>
-                    <div class="track-picker-jump-row">
-                        <button id="jump-first-track-btn" class="track-picker-jump-btn" title="Jump to the first track">« First</button>
-                        <button id="jump-last-track-btn" class="track-picker-jump-btn" title="Jump to the last track">Last »</button>
-                    </div>
-                    <div id="track-picker-strip" class="track-picker-strip">
-                        <button id="prev-track-btn" class="track-picker-arrow">‹</button>
-                        <div id="track-picker-chips" class="track-picker-chips"></div>
-                        <button id="next-track-btn" class="track-picker-arrow">›</button>
-                    </div>
-                </div>
-
-                <div class="panel-sub-card">
-                    <label>Track Info</label>
-                    <input type="text" id="active-meta-title" style="margin-bottom: 8px; font-size:0.85em;" placeholder="Song Title">
-                    <input type="text" id="active-meta-artist" style="margin-bottom: 8px; font-size:0.85em;" placeholder="Artist">
-                    <input type="text" id="active-meta-album" style="font-size:0.85em;" placeholder="Album">
-                </div>
-
-                <div class="panel-sub-card">
-                    <label>Playback Speed</label>
-                    <select id="speed-picker" style="font-size: 0.85em; margin-top: 5px;">
-                        <option value="0.5">0.5x — Slow</option>
-                        <option value="0.75">0.75x — Slower</option>
-                        <option value="1.0" selected>1x — Normal</option>
-                        <option value="1.25">1.25x — Faster</option>
-                        <option value="1.5">1.5x — Fast</option>
-                        <option value="2.0">2x — Fastest</option>
-                    </select>
-                </div>
-
-                <div class="panel-sub-card">
-                    <label>Shift All Timestamps</label>
-                    <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
-                        <input type="number" id="mass-shift-amount" value="0.1" step="0.1" min="0.1" style="width:50%; padding:6px; font-size:0.85em; text-align:center; background:#060608; color:#fff; border:1px solid var(--border-color); border-radius:6px; box-sizing:border-box;">
-                        <select id="mass-shift-unit" style="width:50%; padding:6px; font-size:0.82em; background:#060608; color:#fff; border:1px solid var(--border-color); border-radius:6px; box-sizing:border-box;">
-                            <option value="s">s</option>
-                            <option value="ms">ms</option>
-                        </select>
-                    </div>
-                    <div style="display:flex; gap:6px; margin-top:6px;">
-                        <button id="mass-shift-back-btn" class="btn-secondary btn-sm" style="flex:1;">◀ Earlier</button>
-                        <button id="mass-shift-fwd-btn" class="btn-secondary btn-sm" style="flex:1;">Later ▶</button>
-                    </div>
-                </div>
-
-                <div class="panel-sub-card">
-                    <label>Flags</label>
-                    <div class="flag-card-count" id="flag-review-count">No flagged lines</div>
-                    <div style="display:flex; gap:6px;">
-                        <button id="prev-flag-btn" class="btn-secondary btn-sm" style="flex:1;" title="Jump to the previous flagged line and play from just before it ( [ )">‹ Previous</button>
-                        <button id="next-flag-btn" class="btn-secondary btn-sm" style="flex:1;" title="Jump to the next flagged line and play from just before it ( ] )">Next ›</button>
-                    </div>
-                    <button id="clear-flags-btn" class="btn-danger btn-sm" style="width:100%; margin-top:6px;">⚑ Clear Flags</button>
-                </div>
-
-                <button id="save-state-btn" class="btn-secondary btn-sm" style="width: 100%;">Save Progress</button>
-            </div>
+            
 
             <div>
                 <div class="lyrics-container" id="lyrics-container"></div>
@@ -3629,20 +3705,48 @@
     navSyncBtn.addEventListener('click', () => { if (isSyncingActive) switchStage('sync'); });
     navDashboardBtn.addEventListener('click', () => { if (isSyncingActive) switchStage('dashboard'); });
 
+    // The lyric window (list, Line Editor or Word View) fills the height left over in the window
+    // above the waveform and stamp button. Re-run on resize and whenever the layout changes.
     function matchLyricsContainerHeight() {
-        const controlPanel    = document.querySelector('.control-panel-deck');
-        const lyricsContainer = document.getElementById('lyrics-container');
-        if (!controlPanel || !lyricsContainer) return;
-        const h = Math.round(controlPanel.getBoundingClientRect().height);
-        if (h > 50) {
-            lyricsContainer.style.setProperty('height', h + 'px', 'important');
-            const le = document.getElementById('line-editor-view');
-            if (le) le.style.setProperty('height', h + 'px', 'important');
-            const wv = document.getElementById('word-view');
-            if (wv) wv.style.setProperty('height', h + 'px', 'important');
-        }
+        const views = ['lyrics-container', 'line-editor-view', 'word-view'].map(id => document.getElementById(id)).filter(Boolean);
+        const shown = views.find(v => !v.classList.contains('hidden') && v.offsetParent !== null);
+        if (!shown) return;
+        const top = shown.getBoundingClientRect().top + window.scrollY;
+        const controls = document.querySelector('#sync-section .controls-sticky');
+        const below = controls ? controls.getBoundingClientRect().height : 0;
+        const h = Math.max(360, Math.round(window.innerHeight - top - below - 44));
+        views.forEach(v => v.style.setProperty('height', h + 'px', 'important'));
     }
     window.addEventListener('resize', matchLyricsContainerHeight);
+
+    // ── Side panels (Sync screen) ──────────────────────────────────────
+    // Track tools on the left, lyrics and stamp tools on the right, outside the main window.
+    // Both start open; the tabs on the window edges fold them away, and the choice is remembered.
+    const SIDE_PANELS_KEY = 'lyrixmatch.sidePanels';
+    const sidePanels = { left: true, right: true };
+    try { Object.assign(sidePanels, JSON.parse(localStorage.getItem(SIDE_PANELS_KEY) || '{}')); } catch (_) { /* defaults */ }
+    const panelTabLeft = document.getElementById('panel-tab-left'), panelTabRight = document.getElementById('panel-tab-right');
+    function applySidePanels(save) {
+        document.body.classList.toggle('left-closed', !sidePanels.left);
+        document.body.classList.toggle('right-closed', !sidePanels.right);
+        panelTabLeft.innerText = sidePanels.left ? '‹' : '›';
+        panelTabRight.innerText = sidePanels.right ? '›' : '‹';
+        panelTabLeft.title = panelTabLeft.ariaLabel = sidePanels.left ? 'Hide the track panel' : 'Show the track panel';
+        panelTabRight.title = panelTabRight.ariaLabel = sidePanels.right ? 'Hide the lyrics and stamps panel' : 'Show the lyrics and stamps panel';
+        if (save) { try { localStorage.setItem(SIDE_PANELS_KEY, JSON.stringify(sidePanels)); } catch (_) { /* not critical */ } }
+        // the main window changes width: let the waveform and lyric heights catch up once the slide ends
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 230);
+    }
+    panelTabLeft.addEventListener('click', () => { sidePanels.left = !sidePanels.left; applySidePanels(true); });
+    panelTabRight.addEventListener('click', () => { sidePanels.right = !sidePanels.right; applySidePanels(true); });
+    function syncSidePanelsToStage() {
+        document.body.classList.toggle('sync-active', !document.getElementById('sync-section').classList.contains('hidden'));
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
+    }
+    new MutationObserver(syncSidePanelsToStage).observe(document.getElementById('sync-section'), { attributes: true, attributeFilter: ['class'] });
+    applySidePanels(false);
+    syncSidePanelsToStage();
+
 
     // ── Section labels ([Verse 1], [Chorus] …) ───────────────────────────
     // A label is a line that is only a bracketed name. It stays in the lyrics text like any other
@@ -4844,6 +4948,33 @@
     // word timings: the line being sung with each word filling in as it is sung, a timeline of when
     // every word starts and ends, and each word's time. Click a word to hear it from there.
     // Follows the song while it plays; Up/Down or the arrows browse lines while paused.
+    // ── View pill: List / Line Editor / Word View ──────────────────────
+    const viewPillBtn = document.getElementById('view-pill-btn'), viewPillMenu = document.getElementById('view-pill-menu');
+    const VIEW_NAMES = { list: 'List', line: 'Line Editor', word: 'Word View' };
+    const currentView = () => (isKaraokeModeActive ? 'line' : (wordViewActive ? 'word' : 'list'));
+    function updateViewPill() {
+        const v = currentView();
+        document.getElementById('view-pill-label').innerText = VIEW_NAMES[v];
+        viewPillMenu.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-checked', b.dataset.view === v ? 'true' : 'false'));
+    }
+    function setViewPillOpen(open) {
+        viewPillMenu.classList.toggle('hidden', !open);
+        viewPillBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function selectView(v) {
+        if (v === 'line') { if (!isKaraokeModeActive) setLineEditorActive(true); }
+        else if (v === 'word') { if (!wordViewActive) setWordViewActive(true); }
+        else { if (isKaraokeModeActive) setLineEditorActive(false); if (wordViewActive) setWordViewActive(false); }
+        updateViewPill();
+    }
+    viewPillBtn.addEventListener('click', (e) => { e.stopPropagation(); updateViewPill(); setViewPillOpen(viewPillMenu.classList.contains('hidden')); });
+    viewPillMenu.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-view]'); if (!item) return;
+        e.stopPropagation(); setViewPillOpen(false); selectView(item.dataset.view);
+    });
+    document.addEventListener('click', () => setViewPillOpen(false));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !viewPillMenu.classList.contains('hidden')) { setViewPillOpen(false); e.stopPropagation(); } }, true);
+
     let wvFocus = null, wvPinnedUntil = 0, wvRaf = 0, wvSig = '', wvUnits = [];
     const wvEls = {
         view: document.getElementById('word-view'), btn: document.getElementById('word-view-btn'),
@@ -4859,6 +4990,7 @@
     function setWordViewActive(on) {
         if (on && isKaraokeModeActive) setLineEditorActive(false);
         wordViewActive = !!on;
+        try { updateViewPill(); } catch (_) { /* pill not ready yet */ }
         wvEls.btn.innerText = on ? 'Back to List' : 'Word View';
         wvEls.btn.style.borderColor = on ? 'var(--accent-color)' : '';
         lyricsContainer.classList.toggle('hidden', !!on);
@@ -5044,6 +5176,7 @@
         if (on && wordViewActive) setWordViewActive(false);
         if (!on && leEditing) leCancelEdit();
         isKaraokeModeActive = !!on;
+        try { updateViewPill(); } catch (_) { /* pill not ready yet */ }
         modeToggleBtn.innerText = on ? 'Back to List' : 'Line Editor';
         lyricsContainer.classList.toggle('hidden', !!on);
         lineEditorView.classList.toggle('hidden', !on);
