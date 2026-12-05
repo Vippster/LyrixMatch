@@ -898,36 +898,57 @@
 
         /* ── Sync screen: side panels outside the main window, dropdown pills ── */
         #production-workspace-view.workspace-split { grid-template-columns: 1fr; }
-        body.sync-active .container { max-width: 1600px; }
+        /* The main window keeps one size and place whether the panels are open or not; on wide screens it
+           leaves room for them either side, on narrow ones they float over it. --main-l / --main-r are the
+           gaps either side of the main window, kept up to date by placeSidePanels(). */
+        body.sync-active .container { max-width: max(900px, min(1600px, calc(100vw - 700px))); }
         .side-panel {
-            display: none; position: fixed; top: 12px; bottom: 12px; width: 290px; overflow-y: auto; z-index: 40;
-            background: #111116; border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; box-sizing: border-box;
-            box-shadow: 0 12px 40px rgba(0,0,0,0.6); transition: transform 0.2s ease;
+            display: none; position: fixed; top: 50%; width: 290px; max-height: calc(100vh - 24px); overflow-y: auto; z-index: 40;
+            background: #111116; border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; box-sizing: border-box;
+            box-shadow: 0 16px 50px rgba(0,0,0,0.7); text-align: center;
+            transform: translateY(-50%); opacity: 1; visibility: visible;
+            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0s;
         }
         .side-panel::-webkit-scrollbar { width: 6px; } .side-panel::-webkit-scrollbar-thumb { background: #191921; border-radius: 3px; }
         body.sync-active .side-panel { display: block; }
-        .side-left { left: 12px; } .side-right { right: 12px; }
-        body.left-closed .side-left { transform: translateX(calc(-100% - 24px)); }
-        body.right-closed .side-right { transform: translateX(calc(100% + 24px)); }
-        .side-card-head { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; }
+        .side-left  { left:  max(12px, calc(var(--main-l, 320px) - 316px)); }
+        .side-right { right: max(12px, calc(var(--main-r, 320px) - 316px)); }
+        /* folded away: slides in behind the main window's edge and fades */
+        body.left-closed .side-left, body.right-closed .side-right {
+            opacity: 0; visibility: hidden; pointer-events: none;
+            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0.22s;
+        }
+        body.left-closed .side-left   { transform: translateY(-50%) translateX(40px); }
+        body.right-closed .side-right { transform: translateY(-50%) translateX(-40px); }
+        .side-panel .panel-sub-card { margin-bottom: 10px; }
+        .side-panel label { text-align: center; }
+        .side-card-head { display: flex !important; align-items: center; justify-content: center; gap: 8px; }
+        .side-panel input:not([type="checkbox"]):not([type="range"]), .side-panel select { text-align: center; text-align-last: center; }
         .side-row { display: flex; gap: 6px; margin: 8px 0 6px; } .side-row > button { flex: 1; }
         .side-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
         .side-stack > button, .side-panel #clear-stamps-btn { width: 100%; justify-content: center; }
-        .side-counter { margin: 6px 0 0; text-align: left; }
+        .side-ai { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color); }
+        .side-ai:not(:has(> button:not(.hidden))) { display: none; }
+        .side-counter { margin: 6px 0 0; text-align: center; }
+        .side-autosave { margin-top: 8px; min-height: 1em; }
         .side-panel #latency-offset-wrapper select { width: 100% !important; margin-top: 6px; }
+        .side-panel .pill-dd { display: flex; flex-direction: column; align-items: stretch; width: 100%; margin-top: 6px; }
+        .side-panel .pill-dd-btn { width: 100%; justify-content: center; }
+        .side-panel .pill-dd-menu { position: static; min-width: 0; margin-top: 6px; box-shadow: none; background: #0b0b0f; }
+        /* tabs fixed to the main window's edges, sticking out; the panel flies out beyond them */
         .panel-tab {
-            display: none; position: fixed; top: calc(50% - 36px); transform: none !important; box-shadow: none !important; z-index: 41; width: 16px; height: 72px; padding: 0;
-            align-items: center; justify-content: center; background: #111116; color: #a1a1aa; border: 1px solid var(--border-color);
-            font-size: 14px; cursor: pointer; transition: left 0.2s ease, right 0.2s ease, color 0.15s;
+            display: none; position: fixed; top: calc(50% - 36px); transform: none !important; box-shadow: none !important; z-index: 41;
+            width: 18px; height: 72px; padding: 0; align-items: center; justify-content: center;
+            background: var(--container-bg); color: #a1a1aa; border: 1px solid var(--border-color);
+            font-size: 14px; cursor: pointer; transition: left 0.22s ease, right 0.22s ease, color 0.15s;
         }
-        .panel-tab:hover { color: #fff; border-color: var(--accent-color); background: #18181f; }
+        .panel-tab:hover { color: #fff; background: var(--container-bg); border-color: var(--accent-color); }
         body.sync-active .panel-tab { display: flex; }
-        .panel-tab-left { left: 302px; border-radius: 0 8px 8px 0; } body.left-closed .panel-tab-left { left: 0; }
-        .panel-tab-right { right: 302px; border-radius: 8px 0 0 8px; } body.right-closed .panel-tab-right { right: 0; }
-        @media (min-width: 1500px) {   /* wide windows: the panels sit beside the main window, not over it */
-            body.sync-active:not(.left-closed) { padding-left: 320px; }
-            body.sync-active:not(.right-closed) { padding-right: 320px; }
-        }
+        .panel-tab-left  { left:  calc(var(--main-l, 320px) - 17px); border-right: none; border-radius: 8px 0 0 8px; }
+        .panel-tab-right { right: calc(var(--main-r, 320px) - 17px); border-left: none;  border-radius: 0 8px 8px 0; }
+        /* narrow windows: an open panel covers the window's edge, so its tab rides on the panel's edge instead */
+        body:not(.left-closed)  .panel-tab-left  { left:  max(calc(var(--main-l, 320px) - 17px), 302px); }
+        body:not(.right-closed) .panel-tab-right { right: max(calc(var(--main-r, 320px) - 17px), 302px); }
         .pill-dd { position: relative; display: inline-flex; }
         .pill-dd-caret { opacity: 0.7; font-size: 0.9em; margin-left: 2px; }
         .pill-dd-menu {
@@ -1527,8 +1548,20 @@
                 </div>
 
                 <button id="save-state-btn" class="btn-secondary btn-sm" style="width: 100%;">Save Progress</button>
+                <div class="side-autosave"><span id="autosave-indicator" style="font-size:0.78em; color:#555;"></span></div>
 </aside>
 <aside class="side-panel side-right" id="side-panel-right" aria-label="Lyrics and stamps">
+    <div class="panel-sub-card">
+        <label>View</label>
+                <div class="pill-dd" id="view-pill">
+                    <button class="btn-secondary btn-sm pill-dd-btn" id="view-pill-btn" aria-haspopup="menu" aria-expanded="false" title="Change how the lyrics are shown">☰ <span id="view-pill-label">List</span> <span class="pill-dd-caret">▾</span></button>
+                    <div class="pill-dd-menu hidden" id="view-pill-menu" role="menu">
+                        <button role="menuitemradio" data-view="list"><b>List</b><span>Every line with its time</span></button>
+                        <button role="menuitemradio" data-view="line"><b>Line Editor</b><span>One line at a time: play it and nudge its time</span></button>
+                        <button role="menuitemradio" data-view="word"><b>Word View</b><span>Word and syllable timing for each line</span></button>
+                    </div>
+                </div>
+    </div>
     <div class="panel-sub-card">
         <label>Stamps</label>
         <div class="stamp-counter-strip side-counter">
@@ -1548,6 +1581,10 @@
                 </button>
             <button id="fetch-lyrics-sync-btn" class="btn-secondary btn-sm">⌕ Fetch Lyrics</button>
             <button id="open-lrc-file-btn-sync" class="btn-secondary btn-sm">Import Lyrics</button>
+        </div>
+        <div class="side-stack side-ai">
+                <button id="auto-align-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and places a first-pass timestamp on every lyric line. Review and fix afterwards: low-confidence lines are flagged. Click again while it runs to cancel.">✦ Auto-Align Track</button>
+                <button id="fill-words-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and adds a time for every word, keeping each line's existing time exactly as it is (from Auto-Align, an imported .lrc, or stamped by hand). Lines it cannot hear clearly get evenly spaced words and are flagged. Click again while it runs to cancel.">✦ Add Word Timings</button>
         </div>
     </div>
     <div class="panel-sub-card">
@@ -1576,9 +1613,8 @@
         <button class="stage-nav-btn" id="nav-dashboard-btn" disabled>3 · Dashboard</button>
     </div>
 
-    <div class="top-settings-bar">
+    <div class="top-settings-bar" id="top-settings-bar">
         <div class="flex-row-center">
-            <span id="autosave-indicator" style="font-size:0.78em; color:#555;"></span>
             <button id="scrub-cache-btn" class="btn-secondary btn-sm" style="border-color: rgba(255,255,255,0.1); color:#ff6b6b;">Clear Cache</button>
         </div>
         
@@ -1692,24 +1728,14 @@
 
     <div class="section hidden" id="sync-section">
         
-        <div class="flex-space sync-header" style="margin-bottom: 10px; align-items: center;">
+        <div class="flex-space sync-header" style="display:none;">
             <h2 id="workspace-title-header" class="hidden">Track Workspace</h2>
             <div class="flex-row-center">
-                <button id="auto-align-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and places a first-pass timestamp on every lyric line. Review and fix afterwards: low-confidence lines are flagged. Click again while it runs to cancel.">✦ Auto-Align Track</button>
-                <button id="fill-words-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and adds a time for every word, keeping each line's existing time exactly as it is (from Auto-Align, an imported .lrc, or stamped by hand). Lines it cannot hear clearly get evenly spaced words and are flagged. Click again while it runs to cancel.">✦ Add Word Timings</button>
                 
                 <button id="word-view-btn" class="btn-secondary btn-sm hidden" title="Shows each line's word timings: words fill in as they are sung, a timeline of when each word starts and ends, and click any word to hear it">Word View</button>
                 <button id="mode-toggle-btn" class="btn-secondary btn-sm hidden" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time with the arrow keys and fix its words">Line Editor</button>
             </div>
             <div class="flex-row-center">
-                <div class="pill-dd" id="view-pill">
-                    <button class="btn-secondary btn-sm pill-dd-btn" id="view-pill-btn" aria-haspopup="menu" aria-expanded="false" title="Change how the lyrics are shown">☰ <span id="view-pill-label">List</span> <span class="pill-dd-caret">▾</span></button>
-                    <div class="pill-dd-menu hidden" id="view-pill-menu" role="menu">
-                        <button role="menuitemradio" data-view="list"><b>List</b><span>Every line with its time</span></button>
-                        <button role="menuitemradio" data-view="line"><b>Line Editor</b><span>One line at a time: play it and nudge its time</span></button>
-                        <button role="menuitemradio" data-view="word"><b>Word View</b><span>Word and syllable timing for each line</span></button>
-                    </div>
-                </div>
             </div>
         </div>
 
@@ -2205,6 +2231,7 @@
         // Moved under File > Clear Cache… in the app menu — hide the
         // in-page button and let the native menu item trigger the same logic.
         scrubCacheBtn.style.display = 'none';
+        document.getElementById('top-settings-bar').style.display = 'none';   // nothing else lives there now
         window.lyrix.onClearCacheRequested(performClearCache);
     }
     const globalOffsetSelector = document.getElementById('global-offset');
@@ -3729,18 +3756,27 @@
     function applySidePanels(save) {
         document.body.classList.toggle('left-closed', !sidePanels.left);
         document.body.classList.toggle('right-closed', !sidePanels.right);
-        panelTabLeft.innerText = sidePanels.left ? '‹' : '›';
-        panelTabRight.innerText = sidePanels.right ? '›' : '‹';
+        panelTabLeft.innerText = sidePanels.left ? '›' : '‹';     // arrow points the way the panel will move
+        panelTabRight.innerText = sidePanels.right ? '‹' : '›';
         panelTabLeft.title = panelTabLeft.ariaLabel = sidePanels.left ? 'Hide the track panel' : 'Show the track panel';
         panelTabRight.title = panelTabRight.ariaLabel = sidePanels.right ? 'Hide the lyrics and stamps panel' : 'Show the lyrics and stamps panel';
         if (save) { try { localStorage.setItem(SIDE_PANELS_KEY, JSON.stringify(sidePanels)); } catch (_) { /* not critical */ } }
-        // the main window changes width: let the waveform and lyric heights catch up once the slide ends
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 230);
+        placeSidePanels();
     }
+    // Panels and tabs are pinned to the main window's edges, wherever it sits.
+    const mainWindowEl = document.querySelector('.container');
+    function placeSidePanels() {
+        const r = mainWindowEl.getBoundingClientRect(), root = document.documentElement.style;
+        root.setProperty('--main-l', Math.round(r.left) + 'px');
+        root.setProperty('--main-r', Math.round(document.documentElement.clientWidth - r.right) + 'px');
+    }
+    window.addEventListener('resize', placeSidePanels);
+    if (window.ResizeObserver) new ResizeObserver(placeSidePanels).observe(mainWindowEl);
     panelTabLeft.addEventListener('click', () => { sidePanels.left = !sidePanels.left; applySidePanels(true); });
     panelTabRight.addEventListener('click', () => { sidePanels.right = !sidePanels.right; applySidePanels(true); });
     function syncSidePanelsToStage() {
         document.body.classList.toggle('sync-active', !document.getElementById('sync-section').classList.contains('hidden'));
+        placeSidePanels();
         setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
     }
     new MutationObserver(syncSidePanelsToStage).observe(document.getElementById('sync-section'), { attributes: true, attributeFilter: ['class'] });
