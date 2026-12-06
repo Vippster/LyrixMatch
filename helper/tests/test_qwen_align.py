@@ -205,8 +205,8 @@ class BoundaryTests(unittest.TestCase):
         self.assertIsNone(qwen_align._boundaries(10.0, 11.0, [(10.6, 10.8), (10.2, 10.5)]))
 
 
-class HelperModeTests(unittest.TestCase):
-    """align.fill_words_qwen with audio decoding, the model loader and output stubbed out."""
+class StubbedHelper(unittest.TestCase):
+    """Audio decoding, the model loader and the helper's output stubbed out."""
     def setUp(self):
         self.saved = (align.emit, align.decode_audio_fallback, align.torch_cuda, qwen_align.load_aligner, align.WINDOW, align.log)
         self.msgs = []
@@ -224,6 +224,9 @@ class HelperModeTests(unittest.TestCase):
         a.update(kw)
         return types.SimpleNamespace(**a)
 
+
+class HelperModeTests(StubbedHelper):
+    """align.fill_words_qwen (the --fill-words job)."""
     def test_result_keeps_line_times_and_reports_the_aligner(self):
         align.torch_cuda = lambda: False
         qwen_align.load_aligner = lambda d, device: FakeAligner()
@@ -266,6 +269,58 @@ class HelperModeTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             align.fill_words_qwen(self.args(), LINES)
         self.assertEqual(self.msgs[-1]['code'], 'align_failed')
+
+
+class ThenWordsTests(StubbedHelper):
+    """Lines + words in one run: align.then_words takes the lines Whisper just timed."""
+    LYRICS = ['Hold me closer, tiny dancer', '', 'Count the headlights on the highway', '[Chorus]', 'Lay me down in sheets of linen']
+    TIMED = [{'index': 4, 'time': 30.0, 'confidence': 1.0}, {'index': 0, 'time': 10.0, 'confidence': 1.0},
+             {'index': 2, 'time': 15.0, 'confidence': 0.5}]
+
+    def setUp(self):
+        super().setUp()
+        self.saved_vocals = align.VOCAL_SAMPLES
+        align.torch_cuda = lambda: False
+        qwen_align.load_aligner = lambda d, device: FakeAligner()
+
+    def tearDown(self):
+        align.VOCAL_SAMPLES = self.saved_vocals
+        super().tearDown()
+
+    def test_reuses_the_vocals_already_in_memory(self):
+        align.VOCAL_SAMPLES = SONG
+        def no_decoding(*a, **k):
+            raise AssertionError('the song was decoded again')
+        align.decode_audio_fallback = no_decoding
+        words, err = align.then_words(self.args(), self.LYRICS, self.TIMED)
+        self.assertIsNone(err)
+        self.assertEqual([(l['index'], l['time']) for l in words['lines']], [(0, 10.0), (2, 15.0), (4, 30.0)])
+        self.assertEqual(words['aligner'], 'qwen3')
+        self.assertTrue(all(l['words'] for l in words['lines']))
+
+    def test_decodes_the_song_when_vocals_were_not_isolated(self):
+        align.VOCAL_SAMPLES = None
+        words, err = align.then_words(self.args(), self.LYRICS, self.TIMED)
+        self.assertIsNone(err)
+        self.assertEqual(len(words['lines']), 3)
+
+    def test_section_labels_and_blank_lines_are_never_sent(self):
+        align.VOCAL_SAMPLES = SONG
+        timed = self.TIMED + [{'index': 1, 'time': 12.0, 'confidence': 0.0}]
+        words, err = align.then_words(self.args(), self.LYRICS, timed)
+        self.assertNotIn(1, [l['index'] for l in words['lines']])
+
+    def test_word_pass_failure_keeps_the_line_result(self):
+        align.VOCAL_SAMPLES = SONG
+        qwen_align.load_aligner = lambda d, device: FakeAligner(fail_texts={t for t in self.LYRICS if t})
+        words, err = align.then_words(self.args(), self.LYRICS, self.TIMED)   # must not exit
+        self.assertIsNone(words)
+        self.assertIn('failed', err)
+
+    def test_missing_aligner_is_reported_not_fatal(self):
+        words, err = align.then_words(self.args(aligner_dir='Z:/nope'), self.LYRICS, self.TIMED)
+        self.assertIsNone(words)
+        self.assertIn('not found', err)
 
 
 if __name__ == '__main__':

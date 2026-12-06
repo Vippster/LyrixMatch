@@ -31,6 +31,19 @@ class CliTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_then_words_without_the_aligner_still_returns_the_lines(self):
+        code, msgs = run('--lyrics', self.lyrics, '--words-json', self.words, '--then-words', '--aligner-dir', os.path.join(self.tmp.name, 'missing'))
+        self.assertEqual(code, 0)
+        result = msgs[-1]
+        self.assertEqual(result['type'], 'result')
+        self.assertEqual([(l['index'], l['time']) for l in result['lines']], [(0, 1.0), (2, 4.0)])
+        self.assertIsNone(result['words'])
+        self.assertIn('not found', result['wordsError'])
+
+    def test_plain_align_has_no_word_pass_fields(self):
+        code, msgs = run('--lyrics', self.lyrics, '--words-json', self.words)
+        self.assertNotIn('words', msgs[-1])
+
     def test_align_with_lyrics(self):
         code, msgs = run('--lyrics', self.lyrics, '--words-json', self.words)
         self.assertEqual(code, 0)

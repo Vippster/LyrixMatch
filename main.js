@@ -695,12 +695,26 @@ ipcMain.handle('auto-align-start', async (event, audioPath, lyricLines, options 
   // Re-align one line: only listen to the stretch of the song around it.
   if (Number.isFinite(options.windowStart)) args.push('--window-start', String(Math.max(0, options.windowStart)));
   if (Number.isFinite(options.windowEnd)) args.push('--window-end', String(options.windowEnd));
+  // Lines + words: the same run goes on to time each line's words (and syllables) with the Qwen3
+  // aligner, on the vocals it has just isolated. Without that model the line result's own
+  // (Whisper) word times are all there is.
+  const thenWords = !!options.thenWords && options.wordAligner !== 'whisper' && qwenAlignerInstalled();
+  if (thenWords) {
+    args.push('--then-words', '--aligner-dir', qwenAlignerDir());
+    if (options.syllables !== false) args.push('--syllables');
+  }
 
   const res = await runHelperJob(event, args, () => fs.unlink(lyricsTmp).catch(() => {}));
   if (!res.ok) return res;
   const r = res.result;
   rememberVocals(audioPath, r.vocals);
-  return { ok: true, lines: r.lines, language: r.language, wordsHeard: r.wordsHeard, heardPreview: r.heardPreview || '', device: r.device || null, vocals: r.vocals || null };
+  const out = { ok: true, lines: r.lines, language: r.language, wordsHeard: r.wordsHeard, heardPreview: r.heardPreview || '', device: r.device || null, vocals: r.vocals || null };
+  if (thenWords) {
+    const w = r.words;
+    out.words = w ? { lines: w.lines || [], estimated: w.estimated || 0, aligner: w.aligner || 'qwen3', syllableWords: w.syllableWords || 0 } : null;
+    out.wordsError = r.wordsError || (w ? null : 'The word pass did not run.');
+  }
+  return out;
 });
 
 // Dictation: Demucs isolates the vocals, Whisper large-v3-turbo writes the lyrics, and its own

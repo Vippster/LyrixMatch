@@ -449,6 +449,19 @@ def fetch_demucs():
     emit({'type': 'fetched', 'dir': ckpt_dir, 'files': files})
 
 
+def release_memory():
+    """Give back memory a finished model held (above all on the graphics card), so the next model
+    in the same run has room: Whisper is dropped before the Qwen3 aligner loads."""
+    import gc
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def transcribe(audio, model_dir, language, prompt, separate=False):
     if not (model_dir and os.path.isdir(model_dir) and os.path.exists(os.path.join(model_dir, 'model.bin'))):
         fail('model_missing', f'Speech model not found at {model_dir!r}. Run the helper build script to fetch it.')
@@ -496,6 +509,8 @@ def transcribe(audio, model_dir, language, prompt, separate=False):
             if device == 'cuda':
                 emit({'type': 'progress', 'stage': 'loading', 'percent': 0, 'note': f'graphics card failed ({e}); using the CPU'})
                 continue
+    model = None
+    release_memory()
     if last_err is not None:
         fail('audio_failed', f'Could not read or transcribe the audio: {last_err}')
     if separate and not isinstance(audio, str):
@@ -632,9 +647,7 @@ def fill_words_main(args):
 
 
 def fill_words_qwen(args, lines):
-    """Word times from Qwen3-ForcedAligner, one line slot at a time on the isolated vocals.
-    No speech recognition is needed: the words are already known, only their timing is not."""
-    import qwen_align
+    """--fill-words with Qwen3: word times for lines the app has already timed."""
     if not (args.aligner_dir and os.path.isdir(args.aligner_dir)):
         fail('model_missing', f'The Qwen3 word aligner was not found at {args.aligner_dir!r}.')
     if not args.audio:
@@ -645,6 +658,23 @@ def fill_words_qwen(args, lines):
         samples = separate_vocals(args.audio)
     else:
         samples = slice_window(decode_audio_fallback(args.audio, rate=16000, channels=1))
+    try:
+        out = qwen_word_pass(args, lines, samples)
+    except AlignFailed as e:
+        fail('align_failed', str(e))
+    emit({'type': 'result', 'fill': True, **out, 'device': USED, 'vocals': VOCALS_PATH})
+
+
+class AlignFailed(Exception):
+    pass
+
+
+def qwen_word_pass(args, lines, samples):
+    """Word (and, with --syllables, syllable) times from Qwen3-ForcedAligner, one line slot at a
+    time on `samples` (16 kHz mono, normally the isolated vocals). No speech recognition is needed:
+    the words are already known, only their timing is not. Line times are never changed.
+    Returns the result fields; raises AlignFailed when no line could be aligned at all."""
+    import qwen_align
     offset = WINDOW[0] if WINDOW else 0.0
     duration = offset + len(samples) / 16000.0
     slots = fill_slots(lines, duration)
@@ -654,7 +684,7 @@ def fill_words_qwen(args, lines):
     for device in attempts:
         model = None
         try:
-            emit({'type': 'progress', 'stage': 'loading', 'percent': 0})
+            emit({'type': 'progress', 'stage': 'loading_aligner', 'percent': 0})
             log(f'loading Qwen3 aligner on {device} from {args.aligner_dir}')
             model = qwen_align.load_aligner(args.aligner_dir, device)
             log('Qwen3 aligner loaded')
@@ -680,10 +710,10 @@ def fill_words_qwen(args, lines):
                     torch.cuda.empty_cache()
                 except Exception:
                     pass
-                emit({'type': 'progress', 'stage': 'loading', 'percent': 0, 'note': f'graphics card failed ({e}); using the CPU'})
+                emit({'type': 'progress', 'stage': 'loading_aligner', 'percent': 0, 'note': f'graphics card failed ({e}); using the CPU'})
                 continue
     if per_line is None:
-        fail('align_failed', f'The Qwen3 word aligner failed: {last_err}')
+        raise AlignFailed(f'The Qwen3 word aligner failed: {last_err}')
     if failures:
         log(f'{failures} line(s) could not be aligned; their words will be spaced evenly')
     emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
@@ -703,9 +733,9 @@ def fill_words_qwen(args, lines):
             log(f'syllables timed in {syllable_words} word(s)')
         except Exception as e:
             log(f'syllable pass skipped: {e}')
-    emit({'type': 'result', 'fill': True, 'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration,
-          'wordsHeard': sum(len(v) for v in per_line.values()), 'estimated': sum(1 for l in result if l['estimated']),
-          'syllableWords': syllable_words, 'device': USED, 'vocals': VOCALS_PATH})
+    return {'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration,
+            'wordsHeard': sum(len(v) for v in per_line.values()), 'estimated': sum(1 for l in result if l['estimated']),
+            'syllableWords': syllable_words}
 
 
 def qwen_check(model_dir):
@@ -788,6 +818,7 @@ def main():
     ap.add_argument('--aligner', choices=['whisper', 'qwen3'], default='whisper', help='with --fill-words: what times the words')
     ap.add_argument('--aligner-dir', help='with --aligner qwen3: folder holding Qwen3-ForcedAligner-0.6B')
     ap.add_argument('--syllables', action='store_true', help='with --aligner qwen3: also time the syllables inside words')
+    ap.add_argument('--then-words', action='store_true', help='after timing the lines, time their words with --aligner-dir (Qwen3) on the same vocals')
     ap.add_argument('--qwen-check', metavar='DIR', help='build check: load the Qwen3 aligner from DIR and align a test clip')
     args = ap.parse_args()
     global WINDOW, CACHE_DIR, DEVICE, SNAP
@@ -842,7 +873,35 @@ def main():
     result = align_lines(lines, words, duration or None)
     snapped = snap_to_vocals(result)
     heard = ''.join(w['word'] if w['word'].startswith(' ') else ' ' + w['word'] for w in words).strip()
-    emit({'type': 'result', 'lines': result, 'language': language, 'duration': duration, 'wordsHeard': len(words), 'snapped': snapped, 'heardPreview': heard[:1500], 'device': USED, 'vocals': VOCALS_PATH})
+    out = {'type': 'result', 'lines': result, 'language': language, 'duration': duration, 'wordsHeard': len(words), 'snapped': snapped, 'heardPreview': heard[:1500]}
+    if args.then_words:
+        out['words'], out['wordsError'] = then_words(args, lines, result)
+    emit({**out, 'device': USED, 'vocals': VOCALS_PATH})
+
+
+def then_words(args, lines, result):
+    """Lines + words in one run: the lines Whisper just timed go straight to the Qwen3 aligner,
+    on the vocals already in memory (no second separation, no second helper start). If the word
+    pass fails the line times still come back, with the reason. Returns (words result, error)."""
+    if not (args.aligner_dir and os.path.isdir(args.aligner_dir)):
+        return None, f'The Qwen3 word aligner was not found at {args.aligner_dir!r}.'
+    timed = [{'index': r['index'], 'time': r['time'], 'text': lines[r['index']]}
+             for r in sorted(result, key=lambda r: r['time'])
+             if 0 <= r['index'] < len(lines) and lines[r['index']].strip()]
+    if not timed:
+        return None, 'No lines were timed, so there are no words to time.'
+    samples = VOCAL_SAMPLES
+    if samples is None:
+        samples = slice_window(decode_audio_fallback(args.audio, rate=16000, channels=1))
+    release_memory()
+    log(f'word pass on {len(timed)} timed line(s)')
+    try:
+        return qwen_word_pass(args, timed, samples), None
+    except SystemExit:
+        raise
+    except Exception as e:
+        log(f'word pass failed: {e}')
+        return None, str(e)
 
 
 if __name__ == '__main__':

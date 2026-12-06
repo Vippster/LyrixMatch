@@ -907,19 +907,21 @@
             background: #111116; border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; box-sizing: border-box;
             box-shadow: 0 16px 50px rgba(0,0,0,0.7); text-align: center;
             transform: translateY(-50%); opacity: 1; visibility: visible;
-            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0s;
+            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0s, z-index 0s linear 0.22s;
         }
         .side-panel::-webkit-scrollbar { width: 6px; } .side-panel::-webkit-scrollbar-thumb { background: #191921; border-radius: 3px; }
         body.sync-active .side-panel { display: block; }
         .side-left  { left:  max(12px, calc(var(--main-l, 320px) - 316px)); }
         .side-right { right: max(12px, calc(var(--main-r, 320px) - 316px)); }
         /* folded away: slides in behind the main window's edge and fades */
+        /* behind the main window (z-index -1 paints under the page's normal content) the moment it starts
+           to fold, and back in front only once it is fully out, so it never slides over the window */
         body.left-closed .side-left, body.right-closed .side-right {
-            opacity: 0; visibility: hidden; pointer-events: none;
-            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0.22s;
+            opacity: 0; visibility: hidden; pointer-events: none; z-index: -1;
+            transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0.22s, z-index 0s linear 0s;
         }
-        body.left-closed .side-left   { transform: translateY(-50%) translateX(40px); }
-        body.right-closed .side-right { transform: translateY(-50%) translateX(-40px); }
+        body.left-closed .side-left   { transform: translateY(-50%) translateX(90px); }
+        body.right-closed .side-right { transform: translateY(-50%) translateX(-90px); }
         .side-panel .panel-sub-card { margin-bottom: 10px; }
         .side-panel label { text-align: center; }
         .side-card-head { display: flex !important; align-items: center; justify-content: center; gap: 8px; }
@@ -928,7 +930,9 @@
         .side-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
         .side-stack > button, .side-panel #clear-stamps-btn { width: 100%; justify-content: center; }
         .side-ai { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color); }
-        .side-ai:not(:has(> button:not(.hidden))) { display: none; }
+        .ai-pill-row { display: flex; width: 100%; }
+        #ai-run-btn { flex: 1; min-width: 0; justify-content: center; border-top-right-radius: 0; border-bottom-right-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #ai-mode-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: 10px; padding-right: 10px; }
         .side-counter { margin: 6px 0 0; text-align: center; }
         .side-autosave { margin-top: 8px; min-height: 1em; }
         .side-panel #latency-offset-wrapper select { width: 100% !important; margin-top: 6px; }
@@ -1582,9 +1586,22 @@
             <button id="fetch-lyrics-sync-btn" class="btn-secondary btn-sm">⌕ Fetch Lyrics</button>
             <button id="open-lrc-file-btn-sync" class="btn-secondary btn-sm">Import Lyrics</button>
         </div>
-        <div class="side-stack side-ai">
+        <div class="side-ai hidden" id="ai-tools">
+            <div class="pill-dd ai-pill" id="ai-pill">
+                <div class="ai-pill-row">
+                    <button id="ai-run-btn" class="btn-secondary btn-sm ai-btn" title="Listen to the song and time it automatically. Click again while it runs to cancel.">✦ <span id="ai-run-label">Time lines + words</span></button>
+                    <button id="ai-mode-btn" class="btn-secondary btn-sm ai-btn" aria-haspopup="menu" aria-expanded="false" title="Choose what to time">▾</button>
+                </div>
+                <div class="pill-dd-menu hidden" id="ai-mode-menu" role="menu">
+                    <button role="menuitemradio" data-ai="line"><b>Line timing</b><span>A time for every line. Replaces the line stamps.</span></button>
+                    <button role="menuitemradio" data-ai="words"><b>Word timing</b><span>Words and syllables between the lines' existing times</span></button>
+                    <button role="menuitemradio" data-ai="both"><b>Lines + words</b><span>Both in one run: the vocals are isolated once</span></button>
+                </div>
+            </div>
+            <div hidden>
                 <button id="auto-align-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and places a first-pass timestamp on every lyric line. Review and fix afterwards: low-confidence lines are flagged. Click again while it runs to cancel.">✦ Auto-Align Track</button>
                 <button id="fill-words-btn" class="btn-secondary btn-sm ai-btn nowrap hidden" title="Listens to the song and adds a time for every word, keeping each line's existing time exactly as it is (from Auto-Align, an imported .lrc, or stamped by hand). Lines it cannot hear clearly get evenly spaced words and are flagged. Click again while it runs to cancel.">✦ Add Word Timings</button>
+            </div>
         </div>
     </div>
     <div class="panel-sub-card">
@@ -5003,13 +5020,23 @@
         else { if (isKaraokeModeActive) setLineEditorActive(false); if (wordViewActive) setWordViewActive(false); }
         updateViewPill();
     }
-    viewPillBtn.addEventListener('click', (e) => { e.stopPropagation(); updateViewPill(); setViewPillOpen(viewPillMenu.classList.contains('hidden')); });
+    viewPillBtn.addEventListener('click', (e) => {
+        e.stopPropagation(); updateViewPill();
+        const open = viewPillMenu.classList.contains('hidden');
+        if (open) document.querySelectorAll('.pill-dd-menu').forEach(m => { if (m !== viewPillMenu) m.classList.add('hidden'); });
+        setViewPillOpen(open);
+    });
     viewPillMenu.addEventListener('click', (e) => {
         const item = e.target.closest('[data-view]'); if (!item) return;
         e.stopPropagation(); setViewPillOpen(false); selectView(item.dataset.view);
     });
     document.addEventListener('click', () => setViewPillOpen(false));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !viewPillMenu.classList.contains('hidden')) { setViewPillOpen(false); e.stopPropagation(); } }, true);
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const open = [...document.querySelectorAll('.pill-dd-menu')].filter(m => !m.classList.contains('hidden'));
+        if (!open.length) return;
+        open.forEach(m => m.classList.add('hidden')); setViewPillOpen(false); e.stopPropagation();
+    }, true);
 
     let wvFocus = null, wvPinnedUntil = 0, wvRaf = 0, wvSig = '', wvUnits = [];
     const wvEls = {
@@ -5796,6 +5823,7 @@
         timingMode: 'line',            // 'line' = one time per line, 'word' = also a time for every word (Enhanced LRC)
         wordAligner: 'qwen3',          // what times the words in Add Word Timings: 'qwen3' (forced aligner) or 'whisper'
         syllableTiming: true,          // Qwen3: also time syllables inside multi-syllable words
+        aiMode: 'both',                // what the ✦ pill on the Sync screen times: 'line', 'words' or 'both'
     };
     let settings = loadSettings();
     let autosaveTimer = null;
@@ -6216,6 +6244,7 @@
         if (msg.stage === 'separating') return `Isolating vocals (${clock})`;
         if (msg.stage === 'cached') return 'Using remembered vocals';
         if (msg.stage === 'loading') return 'Loading speech model';
+        if (msg.stage === 'loading_aligner') return 'Loading word aligner';
         if (msg.stage === 'transcribing') return `Listening ${msg.percent}%`;
         if (msg.stage === 'aligning') return msg.percent >= 0 ? `Timing words ${msg.percent}%` : `Timing words (${clock})`;
         if (msg.stage === 'syllables') return `Timing syllables ${Math.max(0, msg.percent)}%`;
@@ -6252,10 +6281,22 @@
     }
 
     // Writes a helper result onto a track (current or not) and returns what is needed to undo it.
-    function applyAlignResult(track, lines, res) {
+    // `wordsRes` = the word pass of a Lines + words run: its word (and syllable) times replace the
+    // line pass's own, and lines whose words had to be spaced evenly are flagged too.
+    function applyAlignResult(track, lines, res, wordsRes) {
         const snapshot = { track, syncedData: (track.syncedData || []).map(s => ({ ...s })), flaggedLines: [...(track.flaggedLines || [])], lastIndex: track.lastIndex };
-        const stamps = res.lines.map(r => ({ index: r.index, time: r.time, text: lines[r.index], ...(wordMode() && r.words && r.words.length ? { words: r.words } : {}) }));
-        const low = res.lines.filter(r => r.interpolated || r.confidence < AUTO_ALIGN_CONFIDENCE_FLOOR).map(r => r.index);
+        const wordsBy = wordsRes && Array.isArray(wordsRes.lines) ? new Map(wordsRes.lines.map(w => [w.index, w])) : null;
+        const stamps = res.lines.map(r => {
+            const stamp = { index: r.index, time: r.time, text: lines[r.index] };
+            const w = wordsBy && wordsBy.get(r.index);
+            if (w && w.words && w.words.length) { stamp.words = w.words; if (w.estimated) stamp.wordsEstimated = true; }
+            else if (wordMode() && r.words && r.words.length) stamp.words = r.words;
+            return stamp;
+        });
+        const low = Array.from(new Set([
+            ...res.lines.filter(r => r.interpolated || r.confidence < AUTO_ALIGN_CONFIDENCE_FLOOR).map(r => r.index),
+            ...stamps.filter(st => st.wordsEstimated).map(st => st.index),
+        ]));
         track.syncedData = stamps;
         track.flaggedLines = Array.from(new Set([...snapshot.flaggedLines, ...low])).sort((a, b) => a - b);
         track.lastIndex = 0;
@@ -6267,7 +6308,7 @@
             persistStateToLocalStorage();
             renderTrackPickerChips();
         }
-        return { snapshot, stamped: stamps.length, flagged: low.length };
+        return { snapshot, stamped: stamps.length, flagged: low.length, worded: stamps.filter(st => st.words && st.words.length).length };
     }
     function restoreAlignSnapshot(snap) {
         const t = snap.track;
@@ -6696,6 +6737,109 @@
             }
         });
     });
+
+    // ── ✦ AI pill: Line timing / Word timing / Lines + words ────────────
+    // One button runs the chosen job; ▾ picks the job (remembered). Line timing and Word timing are
+    // the Auto-Align Track and Add Word Timings jobs above (their buttons are kept, hidden, and the
+    // pill shows whatever they report while running). Lines + words is a single helper run.
+    const aiTools = document.getElementById('ai-tools');
+    const aiRunBtn = document.getElementById('ai-run-btn'), aiRunLabel = document.getElementById('ai-run-label');
+    const aiModeBtn = document.getElementById('ai-mode-btn'), aiModeMenu = document.getElementById('ai-mode-menu');
+    const AI_MODE_LABELS = { line: 'Time lines', words: 'Time words', both: 'Time lines + words' };
+    let bothBusy = false;
+    const aiModesAvailable = () => (fillWordsAvailable ? ['line', 'words', 'both'] : ['line']);
+    const aiMode = () => (aiModesAvailable().includes(settings.aiMode) ? settings.aiMode : (aiModesAvailable().includes('both') ? 'both' : 'line'));
+    const aiBusy = () => alignBusy || fillWordsBusy || bothBusy;
+    function updateAiPill() {
+        const mode = aiMode();
+        aiModeMenu.querySelectorAll('[data-ai]').forEach(b => {
+            b.classList.toggle('hidden', !aiModesAvailable().includes(b.dataset.ai));
+            b.setAttribute('aria-checked', b.dataset.ai === mode ? 'true' : 'false');
+        });
+        aiModeBtn.classList.toggle('hidden', aiModesAvailable().length < 2);
+        if (!aiBusy()) { aiRunLabel.innerText = AI_MODE_LABELS[mode]; aiRunBtn.title = aiRunBtn.dataset.idleTitle; }
+    }
+    function setAiMenuOpen(open) {
+        if (open) document.querySelectorAll('.pill-dd-menu').forEach(m => { if (m !== aiModeMenu) m.classList.add('hidden'); });
+        aiModeMenu.classList.toggle('hidden', !open);
+        aiModeBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    aiRunBtn.dataset.idleTitle = aiRunBtn.title;
+    if (isElectron && window.lyrix.autoAlignStart) aiTools.classList.remove('hidden');
+    // While a job runs, the pill shows its progress text (and that a click cancels).
+    const mirrorJobText = (btn) => new MutationObserver(() => {
+        if (aiBusy()) { aiRunLabel.innerText = btn.innerText.replace(/^✦\s*/, ''); aiRunBtn.title = 'Click to cancel'; }
+        else updateAiPill();
+    }).observe(btn, { childList: true, characterData: true, subtree: true });
+    mirrorJobText(autoAlignBtn); mirrorJobText(fillWordsBtn);
+    aiModeBtn.addEventListener('click', (e) => { e.stopPropagation(); setAiMenuOpen(aiModeMenu.classList.contains('hidden')); });
+    aiModeMenu.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-ai]'); if (!item) return;
+        e.stopPropagation(); setAiMenuOpen(false);
+        settings.aiMode = item.dataset.ai; saveSettings(); updateAiPill();
+    });
+    document.addEventListener('click', () => setAiMenuOpen(false));
+    aiRunBtn.addEventListener('click', () => {
+        setAiMenuOpen(false);
+        if (fillWordsBusy) { fillWordsBtn.click(); return; }     // cancels
+        if (alignBusy) { autoAlignBtn.click(); return; }         // cancels (Line timing or Lines + words)
+        const mode = aiMode();
+        if (mode === 'words') fillWordsBtn.click();
+        else if (mode === 'both') runLinesAndWords();
+        else autoAlignBtn.click();
+    });
+    updateAiPill();
+
+    // Lines + words: one helper run isolates the vocals once, times every line (Whisper), then the
+    // words and syllables in those lines (Qwen3 aligner) on the same vocals. One Undo reverts both.
+    async function runLinesAndWords() {
+        if (dictateBusy) { showToast('Lyric dictation is running — wait for it to finish or cancel it on the Setup screen.', 'info'); return; }
+        if (aiBusy()) return;
+        const track = batchTracks[currentTrackIndex];
+        if (!track) return;
+        commitActiveInlineEditIfAny();
+        if (typeof track.fileHandle !== 'string' || !track.fileHandle) { showToast('Timing needs the audio file on disk — relink this track\'s audio first.', 'warning'); return; }
+        if (!lyricsLines.some(isSyncLine)) { showToast('Add some lyrics first — there is nothing to time.', 'warning'); return; }
+        if (!(await ensureAlignReady())) return;
+        if (syncedData.length > 0) {
+            const ok = await showConfirmModal(`This track already has ${syncedData.length} stamp${syncedData.length === 1 ? '' : 's'}. Lines + words will replace them, and any word times (you can undo right after).`, { title: 'Replace existing stamps?', confirmText: 'Time lines + words' });
+            if (!ok) return;
+        }
+        if (!wordMode()) {
+            const ok = await showConfirmModal('Word timing is switched off in Settings, so word times would not be kept or exported. Switch to word timing (Enhanced LRC) and continue?', { title: 'Turn on word timing?', confirmText: 'Turn on and continue' });
+            if (!ok) return;
+            settings.timingMode = 'word';
+            saveSettings();
+        }
+        const lines = linesFromRaw(track.rawLyrics);
+        bothBusy = true;
+        setAlignBusy('both');
+        let res;
+        try {
+            res = await runAlignForTrack(track, lines, (t) => { autoAlignBtn.innerText = `${t} (click to cancel)`; },
+                { thenWords: true, wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3', syllables: settings.syllableTiming !== false });
+        } finally { bothBusy = false; clearAlignBusy(); updateAiPill(); }
+
+        if (!res.ok) {
+            if (res.code === 'cancelled') showToast('Timing cancelled.', 'info');
+            else showToast(`Timing failed: ${res.error}`, 'error', 9000);
+            return;
+        }
+        if (!batchTracks.includes(track)) { showToast('That track was removed while timing — result discarded.', 'warning'); return; }
+        if (!sameLines(lines, linesFromRaw(track.rawLyrics))) { showToast('Lyrics changed while timing — result discarded. Run it again.', 'warning'); return; }
+        if (!res.lines.length) { showToast('The helper could not hear any matching words in this track.', 'warning', 8000); return; }
+
+        const out = applyAlignResult(track, lines, res, res.words || null);
+        const total = lines.filter(isSyncLine).length;
+        let wordsNote;
+        if (res.words) wordsNote = `, words in ${out.worded}${res.words.syllableWords ? ` (syllables in ${res.words.syllableWords} word${res.words.syllableWords === 1 ? '' : 's'})` : ''}`;
+        else if (res.wordsError) wordsNote = ` — word timing failed (${res.wordsError}); run Word timing to try again`;
+        else wordsNote = `, words in ${out.worded} with Whisper${settings.wordAligner !== 'whisper' ? ' (the Qwen3 aligner is not in this build)' : ''}`;
+        showToast(`Timed ${out.stamped} of ${total} lines${wordsNote}${out.flagged ? ` — ${out.flagged} flagged to double-check` : ''}${deviceNote(res)}.`, res.wordsError ? 'warning' : 'success', 14000, {
+            label: 'Undo',
+            onClick: () => { restoreAlignSnapshot(out.snapshot); showToast('Previous stamps restored.', 'success'); }
+        });
+    }
 
     // ── Reviewing flagged lines ─────────────────────────────────────────
     function currentFlaggedLines() {
