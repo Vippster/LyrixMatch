@@ -518,13 +518,14 @@ ipcMain.handle('set-window-settings', (event, partial) => {
 });
 
 // ── Auto-align (built-in: Demucs vocal isolation + Whisper large-v3-turbo + lyric matcher) ──
-// Everything the feature needs ships inside the app. There is deliberately no
-// model downloading and no engine choice:
-//   <resources>/helper/lyrix-align/lyrix-align[.exe]   the Python helper (PyInstaller onedir)
-//   <resources>/models/whisper-turbo/                  Whisper large-v3-turbo (faster-whisper format): timing, matching and dictation
-//   <resources>/models/demucs/hub/checkpoints/*.th     Demucs htdemucs weights
-// In development (npm start) the same layout is read from helper/dist and helper/model,
-// and the helper falls back to running helper/align.py with the system Python.
+// The AI parts are add-ons (Settings › AI add-ons), installed per user under addonsRoot():
+//   runtime/lyrix-align/lyrix-align[.exe]          the Python helper (PyInstaller onedir; CPU or NVIDIA build)
+//   models/whisper-turbo/                          Whisper large-v3-turbo (faster-whisper format): timing, matching and dictation
+//   models/demucs/hub/checkpoints/*.th             Demucs htdemucs weights
+//   models/qwen3-forced-aligner/                   Qwen3-ForcedAligner-0.6B: word and syllable timings
+// Each part is looked for there first, then where a development checkout keeps it (helper/dist,
+// helper/model) or an older all-in-one installer put it (<resources>/helper, <resources>/models).
+// In development the helper also falls back to running helper/align.py with the system Python.
 const { spawn } = require('child_process');
 const os = require('os');
 
@@ -532,17 +533,21 @@ let alignChild = null;
 let alignCancelled = false;
 
 const isWin = process.platform === 'win32';
-const modelsRoot = () => (app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(__dirname, 'helper', 'model'));
-const turboDir = () => path.join(modelsRoot(), 'whisper-turbo');
+// LOCALAPPDATA, not the roaming userData folder: these are gigabytes and belong to this PC.
+const addonsRoot = () => path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LyrixMatch', 'addons');
+const bundledModels = () => (app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(__dirname, 'helper', 'model'));
+// An add-on folder only appears once its download is complete and checked, so existing = usable.
+const modelDir = (name) => [path.join(addonsRoot(), 'models', name), path.join(bundledModels(), name)].find((d) => fsSync.existsSync(d))
+  || path.join(addonsRoot(), 'models', name);
+const turboDir = () => modelDir('whisper-turbo');
 const whisperDir = turboDir; // one speech model for everything: timing, matching and dictation
-const demucsHome = () => path.join(modelsRoot(), 'demucs');
-const qwenAlignerDir = () => path.join(modelsRoot(), 'qwen3-forced-aligner'); // Qwen3-ForcedAligner-0.6B: word timings
+const demucsHome = () => modelDir('demucs');
+const qwenAlignerDir = () => modelDir('qwen3-forced-aligner'); // Qwen3-ForcedAligner-0.6B: word timings
 
 function resolveAlignHelper() {
   const exe = isWin ? 'lyrix-align.exe' : 'lyrix-align';
-  const roots = app.isPackaged
-    ? [path.join(process.resourcesPath, 'helper')]
-    : [path.join(__dirname, 'helper', 'dist')];
+  const roots = [path.join(addonsRoot(), 'runtime'),
+    app.isPackaged ? path.join(process.resourcesPath, 'helper') : path.join(__dirname, 'helper', 'dist')];
   for (const root of roots) {
     const candidate = path.join(root, 'lyrix-align', exe); // onedir layout: starts instantly, unlike one-file
     if (fsSync.existsSync(candidate)) return { command: candidate, args: [] };
@@ -615,6 +620,203 @@ async function withRetry(fn, attempts = 8) {
   throw lastErr;
 }
 
+// ── AI add-ons: download, check and install the helper runtime and models ──
+// addons.json (written by helper/release.py, shipped with the app) lists every part: where each
+// file comes from, its size and SHA-256. A part is downloaded into addons/downloads (a .part file
+// resumes after a cancel or a dropped connection), checked, unpacked into addons/staging, and only
+// then moved to its place, so a half-finished install is never picked up. "Install from file"
+// copies files the user downloaded by hand into addons/downloads; the same checks then apply.
+const { once } = require('events');
+let addonsAbort = null;
+
+function addonsManifest() {
+  return JSON.parse(fsSync.readFileSync(path.join(__dirname, 'addons.json'), 'utf8'));
+}
+const runtimeVariantFile = () => path.join(addonsRoot(), 'runtime', 'variant.txt');
+function addonsInstalled() {
+  let variant = null;
+  try { variant = fsSync.readFileSync(runtimeVariantFile(), 'utf8').trim(); } catch { /* not from an add-on */ }
+  return {
+    runtime: !!resolveAlignHelper(), runtimeVariant: variant,
+    'whisper-turbo': whisperInstalled(), demucs: demucsWeightsInstalled(), 'qwen3-forced-aligner': qwenAlignerInstalled(),
+  };
+}
+// Every file the part needs, as { name in downloads, file entry }.
+function partFiles(key, part) {
+  return [...(part.zip || []).map((f, i) => ({ name: `${key}.zip.${String(i + 1).padStart(3, '0')}`, f })),
+    ...(part.files || []).map((f) => ({ name: `${key}--${f.path.replace(/[\\/]/g, '--')}`, f }))];
+}
+
+async function sha256File(file) {
+  const h = crypto.createHash('sha256');
+  for await (const chunk of fsSync.createReadStream(file)) h.update(chunk);
+  return h.digest('hex');
+}
+
+// Downloads f.url to target (resuming target.part), then checks its size and SHA-256.
+async function downloadChecked(f, target, signal, onBytes) {
+  if (fsSync.existsSync(target)) return onBytes(f.size);
+  const part = target + '.part';
+  let have = 0;
+  try { have = fsSync.statSync(part).size; } catch { /* nothing yet */ }
+  if (have > f.size) { await fs.rm(part); have = 0; }
+  onBytes(have);
+  if (have < f.size) {
+    const res = await fetch(f.url, { signal, headers: have ? { Range: `bytes=${have}-` } : {} });
+    if (!res.ok) throw new Error(`Download failed (${res.status} ${res.statusText}): ${f.url}`);
+    if (have && res.status !== 206) { onBytes(-have); have = 0; } // the server ignored the range: start over
+    const out = fsSync.createWriteStream(part, { flags: have ? 'a' : 'w' });
+    try {
+      for await (const chunk of res.body) {
+        if (!out.write(chunk)) await once(out, 'drain');
+        onBytes(chunk.length);
+      }
+    } finally {
+      await new Promise((resolve) => out.end(resolve));
+    }
+  }
+  if (fsSync.statSync(part).size !== f.size || (await sha256File(part)) !== f.sha256) {
+    await fs.rm(part, { force: true });
+    throw new Error(`A downloaded file did not match its checksum and was deleted: ${f.url}. Try again.`);
+  }
+  await withRetry(() => fs.rename(part, target));
+}
+
+function runTar(args) {
+  return new Promise((resolve, reject) => {
+    // Windows 10+ ships bsdtar, which reads zip files.
+    const p = spawn(isWin ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', args, { windowsHide: true });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`Unpacking failed: ${err.trim() || 'tar exit ' + code}`))));
+  });
+}
+
+async function installPart(key, part, signal, progress) {
+  const root = addonsRoot(), dl = path.join(root, 'downloads'), staging = path.join(root, 'staging', key);
+  await fs.mkdir(dl, { recursive: true });
+  const files = partFiles(key, part);
+  const total = files.reduce((n, x) => n + x.f.size, 0);
+  let done = 0;
+  for (const { name, f } of files) {
+    await downloadChecked(f, path.join(dl, name), signal, (n) => { done += n; progress({ part: key, stage: 'downloading', done, total }); });
+  }
+  progress({ part: key, stage: 'installing', done: total, total });
+  await fs.rm(staging, { recursive: true, force: true });
+  await fs.mkdir(staging, { recursive: true });
+  const zips = files.filter((x) => x.name.includes('.zip.')).map((x) => path.join(dl, x.name));
+  if (zips.length) {
+    let zip = zips[0];
+    if (zips.length > 1) { // split to stay under GitHub's 2 GB per-file limit: the parts joined are the zip
+      zip = path.join(dl, `${key}.zip`);
+      const out = fsSync.createWriteStream(zip);
+      for (const z of zips) for await (const chunk of fsSync.createReadStream(z)) if (!out.write(chunk)) await once(out, 'drain');
+      await new Promise((resolve) => out.end(resolve));
+    }
+    await runTar(['-xf', zip, '-C', staging]);
+    if (zip !== zips[0]) await fs.rm(zip, { force: true });
+  }
+  for (const { name, f } of files.filter((x) => !x.name.includes('.zip.'))) {
+    const to = path.join(staging, f.path);
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await withRetry(() => fs.copyFile(path.join(dl, name), to));
+  }
+  if (part.variant) await fs.writeFile(path.join(staging, 'variant.txt'), part.variant);
+  // Swap in: the old copy (if any) is moved aside first and deleted only once the new one is in place.
+  const dest = path.join(root, part.dest), old = dest + '.old';
+  await fs.mkdir(path.dirname(dest), { recursive: true });
+  await fs.rm(old, { recursive: true, force: true });
+  if (fsSync.existsSync(dest)) await withRetry(() => fs.rename(dest, old));
+  await withRetry(() => fs.rename(staging, dest));
+  await fs.rm(old, { recursive: true, force: true });
+  for (const { name } of files) await fs.rm(path.join(dl, name), { force: true });
+}
+
+// Part keys for a pack: "line" = runtime + Whisper + Demucs, "word" = Qwen3 (needs "line").
+function packParts(manifest, pack, variant) {
+  return manifest.packs[pack].parts.map((p) => (p === 'runtime' ? `runtime-${variant}` : p));
+}
+
+ipcMain.handle('addons-status', () => {
+  const manifest = addonsManifest();
+  return { manifest, installed: addonsInstalled(), root: addonsRoot(), busy: !!addonsAbort, nvidia: hasNvidiaGpu() };
+});
+
+let nvidiaGpu = null;
+function hasNvidiaGpu() { return nvidiaGpu; }
+app.whenReady().then(() => app.getGPUInfo('basic')
+  .then((info) => { nvidiaGpu = (info.gpuDevice || []).some((g) => g.vendorId === 0x10de); })
+  .catch(() => { nvidiaGpu = false; }));
+
+// Installs the given packs ("line", "word") with the chosen runtime ("cpu" or "nvidia").
+// Parts already installed are skipped unless the runtime variant changes.
+ipcMain.handle('addons-install', async (event, packs, variant) => {
+  if (addonsAbort || alignChild) return { ok: false, error: 'Something else is running. Try again when it has finished.' };
+  const manifest = addonsManifest();
+  if (!['cpu', 'nvidia'].includes(variant) || !packs.every((p) => manifest.packs[p])) return { ok: false, error: 'Unknown add-on.' };
+  const installed = addonsInstalled();
+  const keys = [...new Set(packs.flatMap((p) => packParts(manifest, p, variant)))]
+    .filter((k) => (k.startsWith('runtime-') ? installed.runtimeVariant !== variant || !installed.runtime : !installed[k]));
+  addonsAbort = new AbortController();
+  const send = (msg) => { if (!event.sender.isDestroyed()) event.sender.send('addons-progress', msg); };
+  try {
+    for (const key of keys) await installPart(key, manifest.parts[key], addonsAbort.signal, send);
+    gpuProbeCache = null;
+    return { ok: true, installed: keys };
+  } catch (err) {
+    if (addonsAbort.signal.aborted) return { ok: false, cancelled: true, error: 'Cancelled. Downloaded parts are kept, so installing again carries on where it stopped.' };
+    return { ok: false, error: err.message };
+  } finally {
+    addonsAbort = null;
+  }
+});
+
+// The installer's add-ons page leaves its choice here; the app acts on it once, at first start.
+ipcMain.handle('addons-setup-choice', async () => {
+  const file = path.join(addonsRoot(), 'setup-choice.json');
+  try {
+    const choice = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.rm(file, { force: true });
+    return choice;
+  } catch { return null; }
+});
+
+ipcMain.handle('addons-cancel', () => { if (addonsAbort) addonsAbort.abort(); return true; });
+
+// Removes a pack's parts. Removing "line" also removes the runtime, which "word" needs too.
+ipcMain.handle('addons-remove', async (_event, pack) => {
+  if (addonsAbort || alignChild) return { ok: false, error: 'Something else is running. Try again when it has finished.' };
+  const manifest = addonsManifest();
+  if (!manifest.packs[pack]) return { ok: false, error: 'Unknown add-on.' };
+  const dests = new Set(manifest.packs[pack].parts.map((p) => (p === 'runtime' ? 'runtime' : manifest.parts[p].dest)));
+  for (const d of dests) await withRetry(() => fs.rm(path.join(addonsRoot(), d), { recursive: true, force: true }));
+  gpuProbeCache = null;
+  return { ok: true };
+});
+
+// "Install from file": the user picks files downloaded by hand (from the release page, Hugging Face
+// or Meta). Each one that matches a file in addons.json by size goes into addons/downloads, where the
+// install then checks its SHA-256 as if it had been downloaded. Returns how many were recognised.
+ipcMain.handle('addons-add-files', async () => {
+  const pick = await dialog.showOpenDialog(mainWindow, { title: 'Choose downloaded add-on files', properties: ['openFile', 'multiSelections'] });
+  if (pick.canceled) return { ok: false, cancelled: true };
+  const manifest = addonsManifest(), dl = path.join(addonsRoot(), 'downloads');
+  await fs.mkdir(dl, { recursive: true });
+  let matched = 0;
+  for (const file of pick.filePaths) {
+    const size = fsSync.statSync(file).size;
+    const candidates = Object.entries(manifest.parts).flatMap(([key, part]) => partFiles(key, part)).filter((x) => x.f.size === size);
+    if (!candidates.length) continue;
+    const sum = await sha256File(file);
+    for (const c of candidates.filter((x) => x.f.sha256 === sum)) {
+      await withRetry(() => fs.copyFile(file, path.join(dl, c.name)));
+      matched++;
+    }
+  }
+  return { ok: true, matched, picked: pick.filePaths.length };
+});
+
 // What is missing, in words a person can act on.
 ipcMain.handle('auto-align-status', () => {
   const helper = !!resolveAlignHelper();
@@ -684,8 +886,8 @@ function runHelperJob(event, args, cleanup, helperOverride) {
 ipcMain.handle('auto-align-start', async (event, audioPath, lyricLines, options = {}) => {
   if (alignChild) return { ok: false, code: 'busy', error: 'An alignment is already running.' };
   const helper = resolveAlignHelper();
-  if (!helper) return { ok: false, code: 'helper_missing', error: 'The Auto-Align helper is not included in this build.' };
-  if (!whisperInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The built-in speech or vocal models are missing from this build.' };
+  if (!helper) return { ok: false, code: 'helper_missing', error: 'The AI runtime is not installed. Add it in Settings › AI add-ons.' };
+  if (!whisperInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The speech or vocal model is not installed. Add it in Settings › AI add-ons.' };
   if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
 
   const lyricsTmp = path.join(os.tmpdir(), `lyrix-align-${process.pid}-${Date.now()}.txt`);
@@ -722,8 +924,8 @@ ipcMain.handle('auto-align-start', async (event, audioPath, lyricLines, options 
 ipcMain.handle('dictate-start', async (event, audioPath, options = {}) => {
   if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };
   const helper = resolveAlignHelper();
-  if (!helper) return { ok: false, code: 'helper_missing', error: 'The Auto-Align helper is not included in this build.' };
-  if (!turboInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The built-in dictation or vocal models are missing from this build.' };
+  if (!helper) return { ok: false, code: 'helper_missing', error: 'The AI runtime is not installed. Add it in Settings › AI add-ons.' };
+  if (!turboInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The speech or vocal model is not installed. Add it in Settings › AI add-ons.' };
   if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
   const args = ['--dictate', '--audio', audioPath, '--model-dir', turboDir(), '--separate', ...helperCommonArgs(options)];
   if (options.language) args.push('--language', String(options.language));
@@ -739,8 +941,8 @@ ipcMain.handle('dictate-start', async (event, audioPath, options = {}) => {
 ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options = {}) => {
   if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };
   const helper = resolveAlignHelper();
-  if (!helper) return { ok: false, code: 'helper_missing', error: 'The Auto-Align helper is not included in this build.' };
-  if (!whisperInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The built-in speech or vocal models are missing from this build.' };
+  if (!helper) return { ok: false, code: 'helper_missing', error: 'The AI runtime is not installed. Add it in Settings › AI add-ons.' };
+  if (!whisperInstalled() || !demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The speech or vocal model is not installed. Add it in Settings › AI add-ons.' };
   if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
   const lines = (timedLines || []).filter((l) => l && Number.isFinite(l.time) && typeof l.text === 'string' && l.text.trim());
   if (!lines.length) return { ok: false, code: 'no_lines', error: 'There are no timed lines to add word times to.' };
@@ -764,8 +966,8 @@ ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options 
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.
 ipcMain.handle('vocals-isolate', async (event, audioPath, options = {}) => {
   if (alignChild) return { ok: false, code: 'busy', error: 'Another Auto-Align job is already running.' };
-  if (!resolveAlignHelper()) return { ok: false, code: 'helper_missing', error: 'The Auto-Align helper is not included in this build.' };
-  if (!demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The built-in vocal model is missing from this build.' };
+  if (!resolveAlignHelper()) return { ok: false, code: 'helper_missing', error: 'The AI runtime is not installed. Add it in Settings › AI add-ons.' };
+  if (!demucsWeightsInstalled()) return { ok: false, code: 'model_missing', error: 'The vocal model is not installed. Add it in Settings › AI add-ons.' };
   if (typeof audioPath !== 'string' || !audioPath) return { ok: false, code: 'no_audio', error: 'This track has no audio file on disk.' };
   const res = await runHelperJob(event, ['--isolate', '--audio', audioPath, '--model-dir', whisperDir(), ...helperCommonArgs({ ...options, useCache: true })]);
   if (!res.ok) return res;

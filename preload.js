@@ -28,6 +28,19 @@ contextBridge.exposeInMainWorld('lyrix', {
     return () => ipcRenderer.removeListener('auto-align-progress', handler);
   },
 
+  // AI add-ons (Settings › AI add-ons): optional downloads of the helper runtime and models.
+  addonsStatus: () => ipcRenderer.invoke('addons-status'),
+  addonsInstall: (packs, variant) => ipcRenderer.invoke('addons-install', packs, variant),
+  addonsCancel: () => ipcRenderer.invoke('addons-cancel'),
+  addonsRemove: (pack) => ipcRenderer.invoke('addons-remove', pack),
+  addonsAddFiles: () => ipcRenderer.invoke('addons-add-files'),
+  addonsSetupChoice: () => ipcRenderer.invoke('addons-setup-choice'),
+  onAddonsProgress: (callback) => {
+    const handler = (_e, msg) => callback(msg);
+    ipcRenderer.on('addons-progress', handler);
+    return () => ipcRenderer.removeListener('addons-progress', handler);
+  },
+
   saveFileAs: (suggestedName, arrayBuffer) => ipcRenderer.invoke('save-file-as', suggestedName, arrayBuffer),
 
   // Recovers the absolute disk path of a File object handed to the renderer

@@ -1232,6 +1232,7 @@
                 <button class="settings-nav-btn" data-section="sync">Sync &amp; Editing</button>
                 <button class="settings-nav-btn" data-section="embedding">Embedding &amp; Tags</button>
                 <button class="settings-nav-btn" data-section="autoalign">Auto-Align</button>
+                <button class="settings-nav-btn" data-section="addons">AI add-ons</button>
                 <button class="settings-nav-btn" data-section="appearance">Appearance</button>
                 <button class="settings-nav-btn" data-section="network">Network</button>
                 <button class="settings-nav-btn" data-section="window">Window</button>
@@ -1359,22 +1360,6 @@
                     <div class="engine-list">
                         <div class="engine-row">
                             <div class="engine-info">
-                                <div class="engine-name">Vocal isolation <span style="color:#71717a; font-weight:400;">· Demucs</span></div>
-                                <div class="engine-meta">Strips the instruments so only the singing is heard.</div>
-                            </div>
-                            <div class="engine-actions"><span class="engine-meta" id="autoalign-status-demucs">Checking…</span></div>
-                        </div>
-                        <div class="engine-row">
-                            <div class="engine-info">
-                                <div class="engine-name">Speech recognition <span style="color:#71717a; font-weight:400;">· Whisper large-v3-turbo</span></div>
-                                <div class="engine-meta">Hears the isolated vocals, times every line and word, and writes lyrics from what is sung (Dictate Lyrics on the Setup screen).</div>
-                            </div>
-                            <div class="engine-actions"><span class="engine-meta" id="autoalign-status-whisper">Checking…</span></div>
-                        </div>
-                    </div>
-                    <div class="engine-list" style="margin-top:10px;">
-                        <div class="engine-row">
-                            <div class="engine-info">
                                 <div class="engine-name">Remembered vocals</div>
                                 <div class="engine-meta" id="vocal-cache-info">Checking…</div>
                             </div>
@@ -1408,7 +1393,25 @@
                         <input type="checkbox" id="setting-auto-align-start" style="width:auto; margin:0;">
                         Run Align All automatically when I press Start Syncing (tracks with no timestamps yet)
                     </label>
-                    <span class="settings-field-hint" id="autoalign-status-hint">Both are built into the app, so there is nothing to download and no internet connection is needed. Expect roughly 2–5 minutes per song.</span>
+                    <span class="settings-field-hint" id="autoalign-status-hint">Auto-Align needs the Line timing add-on (Settings › AI add-ons). Everything runs on this computer. Expect roughly 2–5 minutes per song on the processor, well under a minute with an NVIDIA graphics card.</span>
+                </div>
+
+                <div class="settings-section hidden-section" data-section-content="addons">
+                    <p class="settings-section-subtext">The AI parts are optional downloads that run entirely on this computer. Without them everything else works: syncing by hand, the Line and Word Editors, lyrics search, import, export and embedding.</p>
+                    <label class="settings-field-label">AI runtime
+                        <select id="addons-variant">
+                            <option value="nvidia">NVIDIA graphics card (much faster)</option>
+                            <option value="cpu">Any PC (processor only)</option>
+                        </select>
+                        <span class="settings-field-hint" id="addons-variant-hint"></span>
+                    </label>
+                    <div class="engine-list" id="addons-list"></div>
+                    <span class="settings-field-hint" id="addons-progress"></span>
+                    <div style="display:flex; gap:8px;">
+                        <button class="btn-secondary btn-sm hidden" id="addons-cancel">Cancel download</button>
+                        <button class="btn-secondary btn-sm" id="addons-from-file" title="Use files you downloaded yourself, for a PC that is offline">Install from file…</button>
+                    </div>
+                    <span class="settings-field-hint" id="addons-root"></span>
                 </div>
 
                 <div class="settings-section hidden-section" data-section-content="appearance">
@@ -1967,6 +1970,9 @@
         const textSpan = document.createElement('span');
         textSpan.innerText = message;
         toast.appendChild(textSpan);
+        if (!action && typeof message === 'string' && message.includes('Settings › AI add-ons')) {
+            action = { label: 'Open AI add-ons', onClick: () => openSettingsModal('addons') };
+        }
         if (action) {
             const actionBtn = document.createElement('button');
             actionBtn.className = 'toast-action-btn';
@@ -6670,7 +6676,7 @@
         if (gpuInfoRequested) return;
         gpuInfoRequested = true; el.innerText = 'Checking (takes a few seconds)…';
         const g = await window.lyrix.gpuProbe();
-        if (!g.ok) { gpuInfoRequested = false; el.innerText = 'Could not check'; return; }
+        if (!g.ok) { gpuInfoRequested = false; el.innerText = g.error === 'helper_missing' ? 'Needs the AI runtime (Settings › AI add-ons)' : 'Could not check'; return; }
         if (g.gpu) el.innerText = `✓ ${g.gpuName || 'NVIDIA card'} found — used automatically${g.ct2Gpu ? '' : ' (vocal isolation only; speech runs on the processor)'}`;
         else if (g.torchCuda) el.innerText = 'This build supports graphics cards, but no usable NVIDIA card was found. Using the processor.';
         else el.innerText = 'Not in this build (it is the standard processor-only build). See the README, "Graphics card build".';
@@ -6687,20 +6693,85 @@
         showToast(r.ok ? `Cleared ${r.removed} song${r.removed === 1 ? '' : 's'} (${(r.freed / 1048576).toFixed(0)} MB freed).` : `Could not clear everything: ${r.error}`, r.ok ? 'success' : 'warning');
     });
 
-    // Settings panel: show whether the built-in parts are present.
+    // Settings › AI add-ons: install, switch or remove the optional AI parts (main.js does the work).
+    const addonsListEl = document.getElementById('addons-list'), addonsVariantEl = document.getElementById('addons-variant');
+    const addonsProgressEl = document.getElementById('addons-progress'), addonsCancelBtn = document.getElementById('addons-cancel');
+    const fmtSize = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1048576))} MB`);
+    let addonsBusy = false;
     async function renderAutoAlignSection() {
-        const demucsEl = document.getElementById('autoalign-status-demucs');
-        const whisperEl = document.getElementById('autoalign-status-whisper');
-        const hintEl = document.getElementById('autoalign-status-hint');
-        if (!isElectron || !window.lyrix.autoAlignStatus) {
-            demucsEl.innerText = whisperEl.innerText = 'Desktop app only';
-            return;
+        if (!isElectron || !window.lyrix.addonsStatus) { addonsListEl.innerHTML = '<div class="engine-meta">Desktop app only.</div>'; return; }
+        const { manifest, installed, nvidia, root } = await window.lyrix.addonsStatus();
+        qwenAlignerInstalled = !!installed['qwen3-forced-aligner'];
+        if (!addonsVariantEl.dataset.chosen) addonsVariantEl.value = installed.runtimeVariant || (nvidia ? 'nvidia' : 'cpu');
+        const variant = addonsVariantEl.value;
+        const key = (k) => (k === 'runtime' ? `runtime-${variant}` : k);
+        const size = (k) => { const p = manifest.parts[key(k)]; return [...(p.zip || []), ...(p.files || [])].reduce((n, f) => n + f.size, 0); };
+        // A runtime from an older all-in-one install has no variant: count it as either.
+        const has = (k) => (k === 'runtime' ? installed.runtime && (!installed.runtimeVariant || installed.runtimeVariant === variant) : installed[k]);
+        for (const opt of addonsVariantEl.options) opt.textContent = `${opt.value === 'nvidia' ? 'NVIDIA graphics card (much faster)' : 'Any PC (processor only)'} · ${fmtSize(manifest.parts['runtime-' + opt.value].zip.reduce((n, f) => n + f.size, 0))}`;
+        document.getElementById('addons-variant-hint').innerText = (nvidia
+            ? 'This PC has an NVIDIA graphics card, so the NVIDIA runtime is suggested.'
+            : 'No NVIDIA graphics card was found, so the processor-only runtime is suggested.')
+            + (installed.runtime && installed.runtimeVariant && installed.runtimeVariant !== variant ? ' Installing switches the runtime the installed add-ons use.' : '');
+        addonsListEl.innerHTML = '';
+        for (const [id, pack] of Object.entries(manifest.packs)) {
+            const parts = [...(pack.needs ? manifest.packs[pack.needs].parts : []), ...pack.parts];
+            const missing = parts.filter(k => !has(k));
+            const row = document.createElement('div');
+            row.className = 'engine-row';
+            row.innerHTML = `<div class="engine-info"><div class="engine-name"></div><div class="engine-meta"></div></div><div class="engine-actions"><span class="engine-meta"></span><button class="btn-secondary btn-sm"></button></div>`;
+            row.querySelector('.engine-name').textContent = pack.title;
+            row.querySelector('.engine-info .engine-meta').textContent = pack.about + ' ' + pack.parts.map(k => manifest.parts[key(k)].title).join(', ') + (pack.needs ? ` (needs ${manifest.packs[pack.needs].title})` : '') + '.';
+            row.querySelector('.engine-actions .engine-meta').textContent = missing.length ? `${fmtSize(missing.reduce((n, k) => n + size(k), 0))} download` : '✓ Installed';
+            const btn = row.querySelector('button');
+            btn.textContent = missing.length ? 'Install' : 'Remove';
+            btn.disabled = addonsBusy;
+            btn.addEventListener('click', () => (missing.length ? installAddons(pack.needs ? [pack.needs, id] : [id]) : removeAddon(id, manifest)));
+            addonsListEl.appendChild(row);
         }
-        const st = await window.lyrix.autoAlignStatus();
-        demucsEl.innerText = st.demucs ? '✓ Built in' : '✕ Missing';
-        whisperEl.innerText = st.whisper ? '✓ Built in' : '✕ Missing';
-        if (!st.helper) hintEl.innerText = 'The Auto-Align helper is missing from this build. See the README ("Building the app") for how to include it.';
+        document.getElementById('addons-root').innerText = `Installed in ${root}`;
+        updateWordAlignerHint();
     }
+    async function installAddons(packs) {
+        addonsBusy = true; addonsCancelBtn.classList.remove('hidden');
+        await renderAutoAlignSection();
+        const stop = window.lyrix.onAddonsProgress((m) => {
+            addonsProgressEl.innerText = m.stage === 'installing' ? `Installing ${m.part}…` : `Downloading ${m.part}: ${fmtSize(m.done)} of ${fmtSize(m.total)}`;
+        });
+        let res;
+        try { res = await window.lyrix.addonsInstall(packs, addonsVariantEl.value); }
+        finally { stop(); addonsBusy = false; addonsCancelBtn.classList.add('hidden'); addonsProgressEl.innerText = ''; }
+        if (res.ok) showToast(res.installed.length ? 'AI add-ons installed.' : 'Already installed.', 'success');
+        else showToast(res.error, res.cancelled ? 'info' : 'error', 9000);
+        gpuInfoRequested = false; // the runtime may have changed
+        await renderAutoAlignSection();
+    }
+    async function removeAddon(id, manifest) {
+        const dependents = Object.entries(manifest.packs).filter(([, p]) => p.needs === id).map(([, p]) => p.title);
+        const ok = await showConfirmModal(`Remove ${manifest.packs[id].title}? ${dependents.length ? `${dependents.join(', ')} will stop working too. ` : ''}You can install it again at any time.`, { title: 'Remove AI add-on?', confirmText: 'Remove', danger: true });
+        if (!ok) return;
+        const res = await window.lyrix.addonsRemove(id);
+        showToast(res.ok ? 'Removed.' : res.error, res.ok ? 'success' : 'error');
+        gpuInfoRequested = false;
+        await renderAutoAlignSection();
+    }
+    // First start after the installer: finish what its "AI add-ons" page asked for.
+    if (isElectron && window.lyrix.addonsSetupChoice) window.lyrix.addonsSetupChoice().then(async (c) => {
+        if (!c || !['line', 'word'].includes(c.pack) || !['cpu', 'nvidia'].includes(c.variant)) return;
+        await openSettingsModal('addons');
+        addonsVariantEl.value = c.variant; addonsVariantEl.dataset.chosen = '1';
+        showToast('Finishing setup: downloading the AI add-ons you chose. You can keep using the app meanwhile.', 'info', 9000);
+        installAddons(c.pack === 'word' ? ['line', 'word'] : ['line']);
+    }).catch(() => {});
+    addonsVariantEl.addEventListener('change', () => { addonsVariantEl.dataset.chosen = '1'; renderAutoAlignSection(); });
+    addonsCancelBtn.addEventListener('click', () => window.lyrix.addonsCancel());
+    document.getElementById('addons-from-file').addEventListener('click', async () => {
+        const res = await window.lyrix.addonsAddFiles();
+        if (!res.ok) return;
+        showToast(res.matched
+            ? `${res.matched} of ${res.picked} file${res.picked === 1 ? '' : 's'} recognised. Now press Install: those parts will not be downloaded again.`
+            : 'None of those files is an add-on file for this version of the app.', res.matched ? 'success' : 'warning', 9000);
+    });
 
     const linesFromRaw = (raw) => { const l = raw.split(/\r?\n/); while (l.length && l[l.length - 1] === '') l.pop(); return l; };
     const sameLines = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);

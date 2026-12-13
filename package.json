@@ -1,7 +1,9 @@
 {
   "name": "lyrixmatch-desktop",
   "version": "2.0.0",
-  "description": "LyrixMatch Studio \u2014 desktop build (Electron)",
+  "description": "LyrixMatch Studio — desktop build (Electron)",
+  "author": "Vippster",
+  "license": "MIT",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -26,33 +28,16 @@
       "main.js",
       "preload.js",
       "package.json",
+      "addons.json",
       "renderer/**",
-      "vendor/**"
+      "vendor/**",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "extraResources": [
       {
         "from": "build/icon.ico",
         "to": "icon.ico"
-      },
-      {
-        "from": "helper/dist/lyrix-align",
-        "to": "helper/lyrix-align"
-      },
-      {
-        "from": "helper/model/whisper-turbo",
-        "to": "models/whisper-turbo"
-      },
-      {
-        "from": "helper/model/demucs",
-        "to": "models/demucs"
-      },
-      {
-        "from": "helper/model/qwen3-forced-aligner",
-        "to": "models/qwen3-forced-aligner",
-        "filter": [
-          "**/*",
-          "!.cache/**"
-        ]
       }
     ],
     "win": {
@@ -63,7 +48,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh"
     }
   },
   "allowScripts": {
