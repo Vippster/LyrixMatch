@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -194,9 +194,12 @@ if (process.platform === 'win32') app.setAppUserModelId('com.lyrixmatch.desktop'
 let mainWindow;
 
 function createWindow() {
-  const bounds = (windowSettings.rememberWindowBounds && windowSettings.lastBounds)
-    ? windowSettings.lastBounds
-    : { width: 1440, height: 900 };
+  // Saved bounds are the un-maximised size; a window that no longer fits a screen's work area
+  // (monitor unplugged, or an old save of a maximised window) falls back to a centred default.
+  const saved = windowSettings.rememberWindowBounds && windowSettings.lastBounds;
+  const fits = saved && screen.getAllDisplays().some(({ workArea: a }) =>
+    saved.x >= a.x && saved.y >= a.y && saved.x + saved.width <= a.x + a.width && saved.y + saved.height <= a.y + a.height);
+  const bounds = fits ? saved : { width: 1440, height: 900 };
 
   // .ico works as the BrowserWindow/taskbar icon on Windows (and is the same
   // file electron-builder's "build.win.icon" config uses for the packaged
@@ -218,18 +221,33 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (windowSettings.rememberWindowBounds && windowSettings.maximized && !windowSettings.alwaysFullScreen) mainWindow.maximize();
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  // Electron shows no right-click menu of its own: give text boxes and selected text the usual one.
+  // (The page's own menus call preventDefault, so this never fires on top of them.)
+  mainWindow.webContents.on('context-menu', (_e, p) => {
+    if (!p.isEditable && !p.selectionText) return;
+    const fixes = (p.dictionarySuggestions || []).map(w => ({ label: w, click: () => mainWindow.webContents.replaceMisspelling(w) }));
+    const edit = p.isEditable
+      ? [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]
+      : [{ role: 'copy' }];
+    Menu.buildFromTemplate([...fixes, ...(fixes.length ? [{ type: 'separator' }] : []), ...edit]).popup({ window: mainWindow });
+  });
 
   // Persist size/position as the window is moved/resized, so next launch
   // can restore it — only while "remember window size & position" is on,
   // and skipped while full-screen (that's not a meaningful "bounds" to save).
   const persistBounds = () => {
     if (!windowSettings.rememberWindowBounds || mainWindow.isFullScreen()) return;
-    windowSettings.lastBounds = mainWindow.getBounds();
+    windowSettings.lastBounds = mainWindow.getNormalBounds();
+    windowSettings.maximized = mainWindow.isMaximized();
     saveWindowSettings(windowSettings);
   };
   mainWindow.on('resize', persistBounds);
   mainWindow.on('move', persistBounds);
+  mainWindow.on('maximize', persistBounds);
+  mainWindow.on('unmaximize', persistBounds);
 
   mainWindow.on('close', (e) => {
     if (forceClose) return;

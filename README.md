@@ -1,4 +1,4 @@
-# LyrixMatch Studio
+# LyrixMatch
 
 A Windows desktop app for timing lyrics to songs: line by line, word by word and syllable by
 syllable, then exporting synced lyrics (LRC and Enhanced LRC) or embedding them in your music files.

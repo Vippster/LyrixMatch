@@ -1,7 +1,7 @@
 {
   "name": "lyrixmatch-desktop",
   "version": "2.0.0",
-  "description": "LyrixMatch Studio — desktop build (Electron)",
+  "description": "LyrixMatch — time lyrics to songs (desktop app)",
   "author": "Vippster",
   "license": "MIT",
   "main": "main.js",
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "com.lyrixmatch.studio",
-    "productName": "LyrixMatch Studio",
+    "productName": "LyrixMatch",
     "directories": {
       "output": "dist",
       "buildResources": "build"
