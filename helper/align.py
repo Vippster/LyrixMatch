@@ -29,8 +29,10 @@ CACHE_VERSION = 'htdemucs-v1'
 
 
 def add_cuda_library_paths():
-    """A GPU build ships NVIDIA's runtime DLLs/.so files inside the bundle (nvidia/*/bin|lib).
-    Make the loader see them before PyTorch or CTranslate2 try to open CUDA."""
+    """Make the loader see NVIDIA's runtime DLLs before PyTorch or CTranslate2 open CUDA.
+    PyTorch's CUDA build carries cuBLAS and cuDNN in torch/lib; CTranslate2 (Whisper) loads the
+    same DLLs from there, so the bundle holds one copy. Older builds and dev setups may also have
+    the nvidia-* pip packages (nvidia/*/bin|lib), which are added too."""
     base = getattr(sys, '_MEIPASS', None)
     roots = [base] if base else []
     try:
@@ -38,20 +40,21 @@ def add_cuda_library_paths():
         roots += site.getsitepackages()
     except Exception:
         pass
+    dirs = []
     for root in roots:
+        dirs.append(os.path.join(root, 'torch', 'lib'))
         nv = os.path.join(root, 'nvidia')
-        if not os.path.isdir(nv):
+        if os.path.isdir(nv):
+            dirs += [os.path.join(nv, sub, leaf) for sub in os.listdir(nv) for leaf in ('bin', 'lib')]
+    for d in dirs:
+        if not os.path.isdir(d):
             continue
-        for sub in os.listdir(nv):
-            for leaf in ('bin', 'lib'):
-                d = os.path.join(nv, sub, leaf)
-                if not os.path.isdir(d): continue
-                os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
-                if not hasattr(os, 'add_dll_directory'): continue
-                try:
-                    os.add_dll_directory(d)
-                except OSError:
-                    pass
+        os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
+        if hasattr(os, 'add_dll_directory'):
+            try:
+                os.add_dll_directory(d)
+            except OSError:
+                pass
 
 
 def torch_cuda():
@@ -291,7 +294,7 @@ def selftest():
     """Imports everything the helper needs and reports what is broken. build_helper.py runs this on the
     finished bundle, so a bundle that cannot start is caught when it is built, not on song number one."""
     errors = {}
-    for mod in ('numpy', 'av', 'ctranslate2', 'faster_whisper', 'torch', 'torchaudio', 'demucs.pretrained', 'demucs.apply', 'qwen_asr'):
+    for mod in ('numpy', 'av', 'ctranslate2', 'faster_whisper', 'torch', 'demucs.pretrained', 'demucs.apply', 'qwen_asr'):
         try:
             __import__(mod)
         except BaseException as e:

@@ -1,10 +1,10 @@
 # Dependencies and build output
 node_modules/
 dist/
-helper/.venv/
+helper/.venv*/
 helper/sofa/
-helper/build/
-helper/dist/
+helper/build*/
+helper/dist*/
 __pycache__/
 *.pyc
 !recovery/*.pyc
@@ -15,3 +15,6 @@ helper/model/
 # OS clutter
 Thumbs.db
 .DS_Store
+
+# Release files made by helper/release.py (uploaded to GitHub, not kept in git)
+release/

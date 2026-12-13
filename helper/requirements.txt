@@ -1,30 +1,65 @@
-# Versions taken from the shipped lyrix-align.exe (Dec 2026), so a rebuild behaves the same.
-# Python 3.12, 64-bit. Installed by `python build_helper.py --setup` (which handles the
-# PyTorch index and the torch/torchaudio quirk below) - not meant for a plain `pip install -r`.
-
-numpy==2.2.6
+# Everything the helper loads at run time, pinned, and nothing else (Dec 2026, Python 3.12, 64-bit).
+# This list came from tracing every job the app runs (line timing, words and syllables, dictation,
+# fill words, vocal isolation, the Qwen3 check). build_helper.py --setup installs it with --no-deps,
+# so packages' unused extras never come along: qwen-asr's web demo (gradio, flask), librosa's numba,
+# faster-whisper's onnxruntime (only for voice detection, which the helper turns off), demucs's
+# MP3/audio writers. Add a package here only if a traced run shows it is imported.
+#
+# torch is not listed: build_helper.py installs torch==TORCH_VERSION from PyTorch's CUDA 12.6 or CPU
+# index. The CUDA build carries its own NVIDIA libraries in torch\lib, which CTranslate2 shares.
+accelerate==1.12.0
 av==19.0.1
+brotli==1.2.1
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cloudpickle==3.1.3
+cmudict==1.1.3
+colorama==0.4.6
 ctranslate2==4.8.3
-faster-whisper==1.2.1
+Cython==3.3.2
 demucs==4.1.0
-
-# PyTorch CUDA 12.6 build, from https://download.pytorch.org/whl/cu126
-# NOTE: the shipped bundle pairs torch 2.14.1 with torchaudio 2.11.0. That pairing worked,
-# but torchaudio normally insists on the matching torch, so it is installed with --no-deps.
-torch==2.14.1+cu126
-torchaudio==2.11.0+cu126
-
-# NVIDIA runtime DLLs for CTranslate2 on the graphics card (copied into the bundle's nvidia\ folder)
-nvidia-cublas-cu12
-nvidia-cudnn-cu12
-nvidia-cuda-nvrtc-cu12
-
-# Word aligner: Qwen3-ForcedAligner-0.6B (model fetched by `build_helper.py --fetch-aligner`).
-# Installed with torch/torchaudio/numpy held at the versions above (see build_helper.setup).
+dyNET38==2.2
+einops==0.8.2
+faster-whisper==1.2.1
+filelock==4.3.2
+huggingface_hub==0.36.2
+idna==3.20
+Jinja2==3.1.6
+joblib==1.6.0
+julius==0.2.8
+lazy-loader==0.6
+librosa==1.0.1
+MarkupSafe==3.0.4
+mpmath==1.3.0
+nagisa==0.2.11
+narwhals==2.30.0
+numpy==2.2.6
+opentelemetry-api==1.45.3
+packaging==26.4
+pandas==3.1.2
+pillow==12.3.0
+protobuf==7.36.2
+psutil==7.2.2
+python-dateutil==4.0.0
+pytz==2026.6
+PyYAML==6.0.4
 qwen-asr==0.0.6
-
-# Syllables: CMU Pronouncing Dictionary (word -> sounds), used to split words into syllables.
-cmudict
-
-# Build tool
-pyinstaller
+regex==2026.11.30
+requests==2.34.2
+rich==15.0.0
+safetensors==0.8.0
+scikit-learn==1.9.1
+scipy==1.18.1
+setuptools==84.2.1
+six==1.17.0
+soundfile==0.14.0
+soxr==1.2.0
+sympy==1.14.0
+threadpoolctl==3.8.0
+tokenizers==0.22.2
+tqdm==4.70.1
+transformers==4.57.6
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0

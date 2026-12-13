@@ -6,7 +6,8 @@ Run from the helper folder with Python 3.12 (64-bit):
     py -3.12 build_helper.py              # builds dist\\lyrix-align and runs its self-test
     py -3.12 build_helper.py --models     # also copies the speech + Demucs models into model\\
     py -3.12 build_helper.py --fetch-aligner --no-build   # once: downloads Qwen3-ForcedAligner (~1.8 GB)
-    py -3.12 build_helper.py --cpu        # with --setup: CPU-only PyTorch (smaller, no NVIDIA support)
+    py -3.12 build_helper.py --cpu --setup   # the CPU-only variant: .venv-cpu -> dist-cpu\\lyrix-align
+    py -3.12 build_helper.py --cpu           # (smaller, no NVIDIA support; same code)
 
 The output layout is what main.js expects:
     helper\\dist\\lyrix-align\\lyrix-align.exe          (development: npm start)
@@ -21,18 +22,28 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VENV = os.path.join(HERE, '.venv')
-DIST = os.path.join(HERE, 'dist')
-WORK = os.path.join(HERE, 'build')
 NAME = 'lyrix-align'
 IS_WIN = os.name == 'nt'
-TORCH_INDEX = 'https://download.pytorch.org/whl/cu126'
-NVIDIA_PKGS = ('cublas', 'cudnn', 'cuda_nvrtc')
+TORCH_VERSION = '2.14.1'
+TORCH_INDEX = {'gpu': 'https://download.pytorch.org/whl/cu126', 'cpu': 'https://download.pytorch.org/whl/cpu'}
+# DLLs in PyTorch's CUDA build that nothing the helper runs links to or loads (checked with the
+# import tables and traced runs): multi-GPU solver, random numbers, a spare NVRTC, the profiler.
+# Keep cudnn_engines_precompiled64_9.dll (490 MB): without it Demucs and Qwen3 quietly fall back to the
+# CPU (tested Dec 2026: 7x slower, word times off by up to 0.8 s).
+UNUSED_TORCH_DLLS = ('cusolverMg64_11.dll', 'curand64_10.dll', 'nvrtc64_120_0.alt.dll', 'nvperf_host.dll')
+VARIANT = 'gpu'  # set by --cpu
+
+
+def paths():
+    """(venv, dist, work) for the variant being set up or built."""
+    tail = '' if VARIANT == 'gpu' else '-cpu'
+    return tuple(os.path.join(HERE, d + tail) for d in ('.venv', 'dist', 'build'))
 ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B'
 ALIGNER_DIR = os.path.join(HERE, 'model', 'qwen3-forced-aligner')
 
 
 def venv_python():
+    VENV = paths()[0]
     return os.path.join(VENV, 'Scripts', 'python.exe') if IS_WIN else os.path.join(VENV, 'bin', 'python')
 
 
@@ -41,43 +52,30 @@ def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
-def pinned():
-    """requirements.txt -> {name: spec line}."""
-    out = {}
-    with open(os.path.join(HERE, 'requirements.txt'), encoding='utf-8') as f:
-        for line in f:
-            line = line.split('#', 1)[0].strip()
-            if line:
-                out[line.split('==')[0].lower()] = line
-    return out
+REQUIREMENTS = os.path.join(HERE, 'requirements.txt')
 
 
-def setup(cpu):
+def pinned_names():
+    """The package names in requirements.txt (the helper's whole run-time set)."""
+    with open(REQUIREMENTS, encoding='utf-8') as f:
+        return [l.split('#', 1)[0].strip().split('==')[0] for l in f if l.split('#', 1)[0].strip()]
+
+
+def setup():
     if sys.version_info[:2] != (3, 12):
         sys.exit(f'Use Python 3.12 (this is {sys.version.split()[0]}). The shipped helper was built with 3.12.')
     if not os.path.exists(venv_python()):
-        run([sys.executable, '-m', 'venv', VENV])
-    py, req = venv_python(), pinned()
+        run([sys.executable, '-m', 'venv', paths()[0]])
+    py = venv_python()
     pip = [py, '-m', 'pip', 'install', '--upgrade']
     run(pip + ['pip', 'wheel'])
-    torch, torchaudio = req.pop('torch'), req.pop('torchaudio')
-    if cpu:
-        torch, torchaudio = torch.split('+')[0], torchaudio.split('+')[0]
-        for k in [k for k in req if k.startswith('nvidia-')]:
-            req.pop(k)
-        index = ['--index-url', 'https://download.pytorch.org/whl/cpu']
-    else:
-        index = ['--extra-index-url', TORCH_INDEX]
-    run(pip + index + [torch])
-    run(pip + index + ['--no-deps', torchaudio])
-    # Hold the versions the shipped helper was built with, so nothing below (qwen-asr pulls in
-    # transformers and friends) quietly swaps PyTorch or numpy for another build.
-    constraints = os.path.join(WORK, 'constraints.txt')
-    os.makedirs(WORK, exist_ok=True)
-    with open(constraints, 'w', encoding='utf-8') as f:
-        f.write('\n'.join([torch, torchaudio, req['numpy']]) + '\n')
-    run(pip + index + ['-c', constraints] + list(req.values()))
-    print('\nSetup done. Now run:  py -3.12 build_helper.py')
+    torch = f'torch=={TORCH_VERSION}' + ('+cu126' if VARIANT == 'gpu' else '')
+    # --no-deps everywhere: requirements.txt is already the complete set, so no package's unused
+    # extras (qwen-asr's web demo, librosa's numba, ...) are installed and bundled.
+    run(pip + ['--no-deps', '--index-url', TORCH_INDEX[VARIANT], torch])
+    run(pip + ['--no-deps', '-r', REQUIREMENTS])
+    run(pip + ['-c', REQUIREMENTS, 'pyinstaller'])  # build tool only; the pins keep its deps from moving ours
+    print(f"\nSetup done. Now run:  py -3.12 build_helper.py{' --cpu' if VARIANT == 'cpu' else ''}")
 
 
 def site_packages(py):
@@ -88,6 +86,7 @@ def build():
     py = venv_python()
     if not os.path.exists(py):
         sys.exit('No build environment yet. Run:  py -3.12 build_helper.py --setup')
+    _, DIST, WORK = paths()
     out_dir = os.path.join(DIST, NAME)
     for old in (out_dir, out_dir + '.FAILED'):
         if os.path.isdir(old):
@@ -113,7 +112,7 @@ def build():
          '--collect-all', 'av',
          '--collect-all', 'qwen_asr',                    # Qwen3-ForcedAligner code and its data files
          '--collect-submodules', 'transformers',         # transformers imports its parts lazily
-         '--recursive-copy-metadata', 'qwen-asr',        # transformers checks its dependencies' versions
+         *[a for n in pinned_names() for a in ('--copy-metadata', n)],   # transformers checks its dependencies' versions
          # qwen-asr always imports nagisa (a Japanese word splitter), even for English. Its compiled
          # part (nagisa_utils.pyd) imports six.moves, which PyInstaller cannot see inside a .pyd,
          # and it loads its dictionary from nagisa\\data when imported.
@@ -123,12 +122,10 @@ def build():
          '--hidden-import', 'logging', '--hidden-import', 'random', '--hidden-import', 'argparse',
          '--hidden-import', 'codecs', '--hidden-import', 'dynet', '--hidden-import', 'dynet_config',
          os.path.join(HERE, 'align.py')])
-    # NVIDIA runtime for CTranslate2: align.add_cuda_library_paths() looks in <bundle>\\nvidia\\*\\bin
-    internal = os.path.join(out_dir, '_internal')
-    for pkg in NVIDIA_PKGS:
-        src = os.path.join(sp, 'nvidia', pkg)
-        if os.path.isdir(src):
-            shutil.copytree(src, os.path.join(internal, 'nvidia', pkg), dirs_exist_ok=True)
+    torch_lib = os.path.join(out_dir, '_internal', 'torch', 'lib')
+    for dll in UNUSED_TORCH_DLLS:
+        if os.path.isfile(os.path.join(torch_lib, dll)):
+            os.remove(os.path.join(torch_lib, dll))
     return os.path.join(out_dir, NAME + ('.exe' if IS_WIN else ''))
 
 
@@ -196,15 +193,17 @@ def fetch_aligner():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--setup', action='store_true', help='create .venv and install the pinned libraries')
-    ap.add_argument('--cpu', action='store_true', help='with --setup: CPU-only PyTorch')
+    ap.add_argument('--cpu', action='store_true', help='the CPU-only variant (.venv-cpu, dist-cpu)')
     ap.add_argument('--models', action='store_true', help='copy the models from the installed app into model\\')
     ap.add_argument('--app-resources', default=os.path.join(HERE, '..', '..', 'resources'),
                     help='the installed app\'s resources folder (default: ..\\..\\resources)')
     ap.add_argument('--fetch-aligner', action='store_true', help='download the Qwen3 word-aligner model into model\\')
     ap.add_argument('--no-build', action='store_true', help='skip the PyInstaller build')
     args = ap.parse_args()
+    global VARIANT
+    VARIANT = 'cpu' if args.cpu else 'gpu'
     if args.setup:
-        return setup(args.cpu)
+        return setup()
     if args.models:
         copy_models(os.path.abspath(args.app_resources))
     if args.fetch_aligner:
