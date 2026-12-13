@@ -1757,7 +1757,7 @@
             <div class="flex-row-center">
                 
                 <button id="word-view-btn" class="btn-secondary btn-sm hidden" title="Shows each line's word timings: words fill in as they are sung, a timeline of when each word starts and ends, and click any word to hear it">Word Editor</button>
-                <button id="mode-toggle-btn" class="btn-secondary btn-sm hidden" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time with the arrow keys and fix its words">Line Editor</button>
+                <button id="mode-toggle-btn" class="btn-secondary btn-sm hidden" style="border-color: var(--accent-color);" title="Turns the lyric window into a line-by-line editor: play the song, nudge each line's time and fix its words">Line Editor</button>
             </div>
             <div class="flex-row-center">
             </div>
@@ -1783,6 +1783,7 @@
                             <button class="btn-secondary le-nudge" id="le-minus" title="Move this line earlier (Left arrow)">◀ Earlier</button>
                             <span class="le-stamp" id="le-stamp">--:--.--</span>
                             <button class="btn-secondary le-nudge" id="le-plus" title="Move this line later (Right arrow)">Later ▶</button>
+                            <button class="btn-secondary le-nudge" id="le-loop" title="Repeat this line (L)">⟲ Loop</button>
                         </div>
                         <div class="le-rel" id="le-rel"></div>
                     </div>
@@ -1928,15 +1929,11 @@
 
     let preferredFileExtensionFormat = localStorage.getItem('lyrixmatch_pref_format') || "lrc";
 
-    // Redo stack — paired with undoLastTimestamp()'s "step back one line"
-    // behavior — each entry is exactly what that action just removed, so
-    // Redo can put it straight back. Cleared whenever a genuinely new edit
-    // happens (a fresh stamp, an explicit delete, etc.), same as standard
-    // undo/redo semantics.
-    let redoStack = [];
-    let flagReviewCursor = -1; // last flagged line jumped to, per track (reset on track switch)
+    // Undo / Redo buttons (right panel and Word Editor) follow the track's one shared history.
     function updateUndoRedoButtons() {
-        if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+        const h = typeof histOf === 'function' ? histOf() : null;
+        for (const id of ['undo-btn', 'wv-undo']) { const b = document.getElementById(id); if (b) b.disabled = !(h && h.undo.length); }
+        for (const id of ['redo-btn', 'wv-redo']) { const b = document.getElementById(id); if (b) b.disabled = !(h && h.redo.length); }
     }
 
     // Safari desyncs HTMLMediaElement when AudioContext is used, so playhead
@@ -3967,8 +3964,7 @@
         flagReviewCursor = -1;
         activeInlineEditIndex = null;
         inlineEditWasPlaying = false;
-        redoStack = []; // redo history is track-specific — don't carry it across a track switch
-        updateUndoRedoButtons();
+        updateUndoRedoButtons();   // each track keeps its own history
 
         lyricsLines = track.rawLyrics.split(/\r?\n/);
         while(lyricsLines.length > 0 && lyricsLines[lyricsLines.length - 1] === "") {
@@ -4293,29 +4289,6 @@
                 inputNode.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter')  { e.preventDefault(); commitActiveInlineEdit(); }
                     if (e.key === 'Escape') { e.preventDefault(); cancelActiveInlineEdit(); }
-                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                        // Left/Right now move the text cursor normally (default
-                        // input behavior) — Up/Down nudge this line's own
-                        // timestamp by 0.1s instead, then preview-play from
-                        // the new timestamp after a short pause (debounced,
-                        // so holding/mashing the arrow doesn't spam playback
-                        // on every press).
-                        e.preventDefault();
-                        const stamp = liveStamp(i);
-                        if (!stamp) { showToast("This line hasn't been stamped yet — nothing to adjust.", 'warning'); return; }
-                        // Step size: plain = the trim-step setting, Shift = 1s (coarse), Alt = 0.01s (fine).
-                        const baseStep = e.shiftKey ? 1 : (e.altKey ? 0.01 : (settings.trimStepSize || 0.1));
-                        stamp.time = Math.max(0, Math.round((stamp.time + (e.key === 'ArrowUp' ? baseStep : -baseStep)) * 1000) / 1000);
-                        unflagLine(i);
-                        const indicator = document.getElementById(`stamp-val-${i}`);
-                        if (indicator) indicator.innerText = formatLrcTime(stamp.time);
-                        saveCurrentTrackProgress();
-                        clearTimeout(inlineEditPreviewTimer);
-                        inlineEditPreviewTimer = setTimeout(() => {
-                            const previewOffset = parseFloat(globalOffsetSelector.value) || 0;
-                            seekAndPlay(Math.max(0, stamp.time + previewOffset));
-                        }, 250);
-                    }
                 });
                 inputNode.addEventListener('blur', () => {
                     // Guard: only commit if this line is still the active
@@ -4388,6 +4361,7 @@
             flagBtn.style.cssText = `cursor:pointer; font-size:13px; padding:2px 4px; border-radius:4px; opacity:${isFlagged ? '1' : '0.2'}; color:${isFlagged ? '#f0a030' : '#fff'}; transition:opacity 0.15s;`;
             flagBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                histRecord();
                 const flags = batchTracks[currentTrackIndex].flaggedLines || [];
                 const idx = flags.indexOf(i);
                 if (idx === -1) { flags.push(i); flagBtn.style.opacity='1'; flagBtn.style.color='#f0a030'; }
@@ -4523,6 +4497,7 @@
         const onApply = () => {
             const delta = parseFloat(input.value);
             if (!isFinite(delta) || delta === 0) { close(); return; }
+            histRecord();
             const before = targets.map(t => ({ t, time: t.time }));
             targets.forEach(t => { t.time = Math.max(0, Math.round((t.time + delta) * 1000) / 1000); });
             close();
@@ -4789,7 +4764,6 @@
         }
 
         syncedData = remapSyncedDataToNewLines(syncedData, lyricsLines, newlyParsedLines);
-        redoStack = []; // line indices just got remapped — any pending redo entries are now stale
         updateUndoRedoButtons();
 
         lyricsLines = newlyParsedLines;
@@ -4865,8 +4839,7 @@
     function captureTimestamp() {
         if (!isSyncingActive || currentLineIndex >= lyricsLines.length || !audioEl.src) return;
         if (isScrubbing) return; // don't stamp while scrub bar is being dragged
-        redoStack = []; // a new stamp invalidates any pending redo history
-        updateUndoRedoButtons();
+        histRecord();
         const timestamp = audioEl.currentTime;
 
         syncedData = syncedData.filter(item => item.index !== currentLineIndex);
@@ -4886,48 +4859,12 @@
         if (settings.pauseAfterStamp) audioEl.pause();
     }
 
-    function undoLastTimestamp() {
-        if (!isSyncingActive) return;
-        // Always step back to the previous real (non-blank) line and clear
-        // whatever stamp sits there — imported or manually-stamped, treated
-        // identically. (A separate snapshot/history-stack version of this
-        // used to take priority whenever any manual stamp had been made this
-        // session, which made "going back" jump to an unrelated old state
-        // instead of predictably clearing the previous line's stamp — most
-        // confusing on tracks with pre-imported timed lyrics, since almost
-        // every line's stamp was "imported" and never went through that
-        // history stack in the first place.)
-        if (currentLineIndex <= 0 && syncedData.length === 0) return;
-        let target = currentLineIndex - 1;
-        while (target > 0 && !isSyncLine(lyricsLines[target])) target--;
-        if (target < 0) return;
-        const removedStamp = syncedData.find(item => item.index === target) || null;
-        redoStack.push({ index: target, stamp: removedStamp, restoreLineIndex: currentLineIndex });
-        updateUndoRedoButtons();
-        syncedData = syncedData.filter(item => item.index !== target);
-        currentLineIndex = target;
-        saveCurrentTrackProgress();
-        rebuildProductionDOM();
-        updateVisualFocus();
-    }
 
-    function redoLastUndo() {
-        if (!isSyncingActive || redoStack.length === 0) return;
-        const entry = redoStack.pop();
-        if (entry.stamp) {
-            syncedData = syncedData.filter(item => item.index !== entry.index); // avoid dupes
-            syncedData.push(entry.stamp);
-        }
-        currentLineIndex = entry.restoreLineIndex;
-        updateUndoRedoButtons();
-        saveCurrentTrackProgress();
-        rebuildProductionDOM();
-        updateVisualFocus();
-    }
 
     window.adjustLineTime = function(index, amount) {
         const dataPoint = syncedData.find(item => item.index === index);
         if (dataPoint) {
+            histRecord(`adjust ${index}`);
             dataPoint.time = Math.max(0, dataPoint.time + amount);
             unflagLine(index);
             const indicator = document.getElementById(`stamp-val-${index}`);
@@ -5096,7 +5033,7 @@
     }
     function wvStartLoop() {
         if (wvRaf) return;
-        const tick = () => { wvRaf = 0; if (!wordViewActive) return; wvPlayGuard(); renderWordView(); if (!audioEl.paused) wvRaf = requestAnimationFrame(tick); };
+        const tick = () => { wvRaf = 0; if (!wordViewActive) return; renderWordView(); if (!audioEl.paused) wvRaf = requestAnimationFrame(tick); };
         wvRaf = requestAnimationFrame(tick);
     }
     audioEl.addEventListener('play', () => { if (wordViewActive) wvStartLoop(); });
@@ -5233,11 +5170,12 @@
             w.t = wvR(w.t + d); w.e = wvR(w.e + d);
             if (P) P.forEach(p => { p.t = wvR(p.t + d); p.e = wvR(p.e + d); });
         } else if (sel.kind === 'start') {
-            w.t = wvR(Math.min(Math.max(value, lo), (P ? P[0].e : w.e) - WV_MIN)); if (P) P[0].t = w.t;
+            // a limit never moves the time the other way (a zero-length syllable from the aligner just blocks the move)
+            w.t = wvR(Math.min(Math.max(value, lo), Math.max(w.t, (P ? P[0].e : w.e) - WV_MIN))); if (P) P[0].t = w.t;
         } else if (sel.kind === 'end') {
-            w.e = wvR(Math.max(Math.min(value, hi), (P ? P[P.length - 1].t : w.t) + WV_MIN)); if (P) P[P.length - 1].e = w.e;
+            w.e = wvR(Math.max(Math.min(value, hi), Math.min(w.e, (P ? P[P.length - 1].t : w.t) + WV_MIN))); if (P) P[P.length - 1].e = w.e;
         } else {
-            const v = wvR(Math.min(Math.max(value, P[sel.j - 1].t + WV_MIN), P[sel.j].e - WV_MIN));
+            const cur = P[sel.j].t, v = wvR(Math.min(Math.max(value, Math.min(cur, P[sel.j - 1].t + WV_MIN)), Math.max(cur, P[sel.j].e - WV_MIN)));
             P[sel.j - 1].e = v; P[sel.j].t = v;
         }
         if (P) w.syl = P.map(p => ({ ...p }));
@@ -5299,9 +5237,9 @@
     // Left/Right nudge the selection: 0.05 s, Alt 0.01 s (Alt is the fine step in the Line Editor too).
     function wvNudge(sign, e) {
         const st = wvFocusStamp();
-        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then nudge it with ← →.', 'info', 4000); return; }
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast(`Click a word in the timeline first, then nudge it with ${keyName('nudgeBack')} ${keyName('nudgeFwd')}.`, 'info', 4000); return; }
         wvRecord(st, `nudge ${st.index} ${wvSel.n} ${wvSel.kind} ${wvSel.j || ''}`);
-        wvApply(st, wvSel, wvValueOf(st.words[wvSel.n], wvSel) + sign * (e.altKey ? 0.01 : 0.05), wvSpan);
+        wvApply(st, wvSel, wvValueOf(st.words[wvSel.n], wvSel) + sign * (e.altKey ? 0.01 : e.shiftKey ? 0.5 : 0.05), wvSpan);
         wvSettle(st);
         wvPinnedUntil = performance.now() + 900;
         saveCurrentTrackProgress();
@@ -5322,7 +5260,7 @@
     // C4 hold-to-time (F, for now): the selected word (or the one being sung) starts when F goes down
     // and ends when it comes up; overlapped neighbours are trimmed, then the next word is selected.
     function wvHoldDown() {
-        if (audioEl.paused) { showToast('Play the song first (Space), then hold F while each word is sung.', 'info', 4000); return; }
+        if (audioEl.paused) { showToast(`Play the song first (${keyName('playPause')}), then hold ${keyName('timeIt')} while each word is sung.`, 'info', 4000); return; }
         const st = (wvSel && syncedData.find(s => s.index === wvSel.idx && s.words && s.words.length)) || wvFocusStamp();
         if (!st) { showToast('This line has no word times to adjust yet.', 'info', 4000); return; }
         const rel = (audioEl.currentTime || 0) - (st.time + wvOffset());
@@ -5345,6 +5283,7 @@
         wvRetime(w, t, e);
         if (prev && prev.e > w.t) wvRetime(prev, prev.t, Math.max(prev.t + WV_MIN, w.t));
         if (next && next.t < w.e) wvRetime(next, w.e, Math.max(w.e + WV_MIN, next.e));
+        wvSettle(st);
         if (next) wvSel = { idx: st.index, n: h.n + 1, kind: 'move' };
         else {
             const after = wvTimed().find(s => s.time > st.time && s.words && s.words.length);
@@ -5354,40 +5293,12 @@
         saveCurrentTrackProgress();
         renderWordView();
     }
-    // C7 word undo / redo: before each edit the line's words are copied; Undo and Redo swap them back.
-    // Entries hold the line's stamp itself, so after a track switch, a new AI run or a lyrics edit they are skipped.
-    const wvUndo = [], wvRedo = [];
-    const wvCopyWords = (st) => JSON.parse(JSON.stringify(st.words));
-    const wvUndoBtn = document.getElementById('wv-undo'), wvRedoBtn = document.getElementById('wv-redo');
-    function wvUpdateUndoBtns() { wvUndoBtn.disabled = !wvUndo.length; wvRedoBtn.disabled = !wvRedo.length; }
-    function wvRecord(st, key, before) {
-        const last = wvUndo[wvUndo.length - 1], now = performance.now();
-        if (key && last && last.key === key && last.st === st && now - last.at < 1500) { last.at = now; return; }   // a run of nudges is one step
-        wvUndo.push({ st, track: batchTracks[currentTrackIndex], words: before || wvCopyWords(st), hand: !!st.wordsHand, key, at: now });
-        st.wordsHand = true;
-        if (wvUndo.length > 200) wvUndo.shift();
-        wvRedo.length = 0; wvUpdateUndoBtns();
-    }
-    // Drops the last step again if the edit turned out to change nothing (e.g. blocked by a neighbour).
-    function wvSettle(st) {
-        const last = wvUndo[wvUndo.length - 1];
-        if (last && last.st === st && JSON.stringify(last.words) === JSON.stringify(st.words)) { wvUndo.pop(); if (!last.hand) delete st.wordsHand; wvUpdateUndoBtns(); }
-    }
-    function wvUndoRedo(from, to) {
-        while (from.length) {
-            const en = from.pop();
-            if (en.track !== batchTracks[currentTrackIndex] || !syncedData.includes(en.st)) continue;
-            to.push({ ...en, words: wvCopyWords(en.st), hand: !!en.st.wordsHand, key: null });
-            en.st.words = en.words;
-            if (en.hand) en.st.wordsHand = true; else delete en.st.wordsHand;
-            wvFocus = en.st.index; wvSel = null; wvPinnedUntil = performance.now() + 900;
-            saveCurrentTrackProgress();
-            break;
-        }
-        wvUpdateUndoBtns(); renderWordView();
-    }
-    wvUndoBtn.addEventListener('click', () => wvUndoRedo(wvUndo, wvRedo));
-    wvRedoBtn.addEventListener('click', () => wvUndoRedo(wvRedo, wvUndo));
+    // Word edits go into the track's one undo history (histRecord). A line whose words really changed
+    // is marked as fixed by hand (C8); an edit that changed nothing (blocked by a neighbour) is dropped.
+    function wvRecord(st, key) { histRecord(key); }
+    function wvSettle(st) { if (histSettle()) st.wordsHand = true; }
+    document.getElementById('wv-undo').addEventListener('click', () => histStep(-1));
+    document.getElementById('wv-redo').addEventListener('click', () => histStep(1));
 
     // C5 split / merge syllables: the word is typed with | between syllables ("fee|ling").
     // Boundaries that stay keep their times; a new one goes inside its old syllable in proportion to the letters.
@@ -5413,7 +5324,7 @@
     const wvSylEdit = document.getElementById('wv-syl-edit');
     function wvEditSyllables() {
         const st = wvFocusStamp();
-        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then press Enter to split or merge its syllables.', 'info', 4000); return; }
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast(`Click a word in the timeline first, then press ${keyName('edit')} to split or merge its syllables.`, 'info', 4000); return; }
         const w = st.words[wvSel.n];
         wvSylEdit.dataset.idx = st.index; wvSylEdit.dataset.n = wvSel.n;
         wvSylEdit.value = (wvParts(w) || [{ x: w.w }]).map(p => p.x).join('|');
@@ -5427,9 +5338,9 @@
         wvPinnedUntil = performance.now() + 900;
         const st = syncedData.find(s => s.index === +wvSylEdit.dataset.idx), w = st && st.words && st.words[+wvSylEdit.dataset.n];
         if (apply && w) {
-            const before = wvCopyWords(st);
-            if (wvSetSyllables(w, wvSylEdit.value)) { wvRecord(st, null, before); saveCurrentTrackProgress(); }
-            else showToast(`Only add or remove | between the letters of "${w.w}". To change the word itself, edit the lyrics.`, 'warning', 5000);
+            wvRecord(st);
+            if (wvSetSyllables(w, wvSylEdit.value)) { wvSettle(st); saveCurrentTrackProgress(); }
+            else if (!histSettle()) showToast(`Only add or remove | between the letters of "${w.w}". To change the word itself, edit the lyrics.`, 'warning', 5000);
         }
         wvEls.view.focus({ preventScroll: true });
         renderWordView();
@@ -5441,7 +5352,6 @@
     wvSylEdit.addEventListener('blur', () => wvCloseSylEdit(false));
     wvEls.lane.addEventListener('dblclick', (e) => { if (wvHit(e)) wvEditSyllables(); });
 
-    window.addEventListener('keyup', (e) => { if (e.code === 'KeyF' && wvHold) { e.preventDefault(); wvHoldUp(); } }, true);
     window.addEventListener('blur', () => { if (wvHold) wvHoldUp(); });
 
     // The song's loudness over this line, behind the word blocks, so word edges can be matched to the sound.
@@ -5478,63 +5388,51 @@
         const st = wvTimed().find(s => s.index === wvFocus);
         if (st) wvSeek(st.time + wvOffset(), true);
     }
-    // C6 playback helpers: play just the selection (stops at its end), and loop the focused line.
-    let wvStop = null, wvLoop = false;   // wvStop: the [start, end] being played by W
+    // C6 playback helpers: play just the selection (stops at its end), and loop the focused line
+    // (Line Editor and Word Editor share the loop). The guard runs every frame while the song plays.
+    let wvStop = null, loopOn = false;   // wvStop: the [start, end] being played by W
     audioEl.addEventListener('pause', () => { wvStop = null; });
-    function wvPlayGuard() {
+    function playGuard() {
         const t = audioEl.currentTime || 0;
         if (wvStop && (t < wvStop[0] - 0.25 || t > wvStop[1] + 0.25)) wvStop = null;   // seeked elsewhere
         if (wvStop && t >= wvStop[1]) { audioEl.pause(); return; }
-        if (!wvLoop || wvHold || wvDrag || audioEl.paused) return;
-        const st = wvTimed().find(s => s.index === wvFocus);
-        if (st && t >= st.time + wvOffset() + wvSpan) { wvPinnedUntil = performance.now() + 900; setCurrentAudioPlayheadPosition(st.time + wvOffset()); }
+        if (!loopOn || wvHold || wvDrag || audioEl.paused) return;
+        const off = wvOffset(), timed = wvTimed();
+        if (wordViewActive) {
+            const st = timed.find(s => s.index === wvFocus);
+            if (st && t >= st.time + off + wvSpan) { wvPinnedUntil = performance.now() + 900; setCurrentAudioPlayheadPosition(st.time + off); }
+        } else if (isKaraokeModeActive && !leEditing) {
+            const k = timed.findIndex(s => s.index === leFocus), st = timed[k];
+            const end = st && (timed[k + 1] ? timed[k + 1].time : st.time + 4);
+            if (st && t >= end + off) { lePinnedUntil = performance.now() + 900; setCurrentAudioPlayheadPosition(Math.max(0, st.time + off - LE_PREROLL)); }
+        }
     }
+    audioEl.addEventListener('play', () => {
+        const tick = () => { if (audioEl.paused) return; playGuard(); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+    });
     function wvPlayWord() {
         const st = wvFocusStamp();
-        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then press W to hear just that word.', 'info', 4000); return; }
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast(`Click a word in the timeline first, then press ${keyName('playWord')} to hear just that word.`, 'info', 4000); return; }
         const w = st.words[wvSel.n], P = wvParts(w);
         const [a, z] = wvSel.kind === 'syl' && P ? [P[wvSel.j - 1].t, P[wvSel.j].e] : [w.t, w.e];
         wvSeek(st.time + wvOffset() + a, true);
         wvStop = [st.time + wvOffset() + a, st.time + wvOffset() + z];
     }
-    const wvLoopBtn = document.getElementById('wv-loop');
-    function wvToggleLoop() {
-        wvLoop = !wvLoop;
-        wvLoopBtn.style.borderColor = wvLoop ? 'var(--accent-color)' : '';
-        wvLoopBtn.setAttribute('aria-pressed', wvLoop);
+    function toggleLoop() {
+        loopOn = !loopOn;
+        for (const id of ['wv-loop', 'le-loop']) {
+            const b = document.getElementById(id);
+            if (b) { b.style.borderColor = loopOn ? 'var(--accent-color)' : ''; b.setAttribute('aria-pressed', loopOn); }
+        }
     }
     document.getElementById('wv-play-word').addEventListener('click', wvPlayWord);
-    wvLoopBtn.addEventListener('click', wvToggleLoop);
+    document.getElementById('wv-loop').addEventListener('click', toggleLoop);
+    document.getElementById('le-loop').addEventListener('click', toggleLoop);
     wvEls.btn.addEventListener('click', () => setWordViewActive(!wordViewActive));
     document.getElementById('wv-prev').addEventListener('click', () => wvMove(-1));
     document.getElementById('wv-next').addEventListener('click', () => wvMove(1));
     document.getElementById('wv-replay').addEventListener('click', wvReplay);
-    // Capture phase, like the Line Editor: while the Word Editor shows, these keys are its own wherever focus is.
-    window.addEventListener('keydown', (e) => {
-        if (!wordViewActive || !isSyncingActive || capturingAction) return;
-        const tag = document.activeElement && document.activeElement.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        if (document.querySelector('.master-modal-overlay:not(.hidden)')) return;
-        if (e.ctrlKey || e.metaKey) {
-            if (e.code === 'KeyZ' && !e.shiftKey) wvUndoRedo(wvUndo, wvRedo);
-            else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) wvUndoRedo(wvRedo, wvUndo);
-            else return;
-            e.preventDefault(); e.stopImmediatePropagation();
-            return;
-        }
-        if (e.code === 'ArrowUp') wvMove(-1);
-        else if (e.code === 'ArrowDown') wvMove(1);
-        else if (e.code === 'KeyR') wvReplay();
-        else if (e.code === 'ArrowLeft') wvNudge(-1, e);
-        else if (e.code === 'ArrowRight') wvNudge(1, e);
-        else if (e.code === 'KeyF') { if (!e.repeat && !wvHold) wvHoldDown(); }
-        else if (e.code === 'Enter' || e.code === 'NumpadEnter') wvEditSyllables();
-        else if (e.code === 'KeyW') wvPlayWord();
-        else if (e.code === 'KeyL') wvToggleLoop();
-        else if (e.code === 'Escape' && wvSel) { wvSel = null; renderWordView(); }
-        else return;
-        e.preventDefault(); e.stopImmediatePropagation();
-    }, true);
 
     // ── Line Editor ─────────────────────────────────────────────────────
     // The lyric window turns into a one-line-at-a-time editor. The song plays; the focused line follows
@@ -5604,7 +5502,7 @@
         if (st) {
             const d = pos - st.time;
             leEls.rel.innerText = d >= 0 ? `playhead ${d.toFixed(2)} s into this line` : `this line starts in ${(-d).toFixed(2)} s`;
-        } else leEls.rel.innerText = 'press T to give it the playhead’s time';
+        } else leEls.rel.innerText = `press ${keyName('timeIt')} to give it the playhead’s time`;
         if (st && leFocus === active) renderKaraokeActiveLine(leEls.text, st, pos);
         else if (leEls.text.dataset.sig !== 'plain:' + lyricsLines[leFocus]) { leEls.text.innerText = lyricsLines[leFocus]; leEls.text.dataset.sig = 'plain:' + lyricsLines[leFocus]; }
     }
@@ -5629,8 +5527,9 @@
     }
     function leNudge(sign, e) {
         const st = leStampOf(leFocus);
-        if (!st) { showToast('This line has no time yet. Press T to give it the playhead’s time.', 'info', 4000); return; }
+        if (!st) { showToast(`This line has no time yet. Press ${keyName('timeIt')} to give it the playhead’s time.`, 'info', 4000); return; }
         const step = e.shiftKey ? 1 : (e.altKey ? 0.01 : (settings.trimStepSize || 0.1));
+        histRecord(`le nudge ${leFocus}`);
         st.time = Math.max(0, Math.round((st.time + sign * step) * 1000) / 1000);
         unflagLine(leFocus);
         lePinnedUntil = performance.now() + 900;
@@ -5640,7 +5539,7 @@
     }
     function leSetToPlayhead() {
         if (leFocus === null || !audioEl.src) return;
-        redoStack = []; updateUndoRedoButtons();
+        histRecord();
         const t = Math.round((audioEl.currentTime || 0) * 1000) / 1000;
         const st = leStampOf(leFocus);
         if (st) { st.time = t; delete st.words; }
@@ -5690,27 +5589,6 @@
     leEls.input.addEventListener('blur', () => { if (leEditing) leCommitEdit(); });
     document.getElementById('le-minus').addEventListener('click', (e) => leNudge(-1, e));
     document.getElementById('le-plus').addEventListener('click', (e) => leNudge(1, e));
-    // Capture phase: these keys mean something different on the list screen (stamp, undo, seek, edit-above…).
-    window.addEventListener('keydown', (e) => {
-        if (!isKaraokeModeActive || !isSyncingActive || leEditing || capturingAction) return;
-        if (e.ctrlKey || e.metaKey) return;
-        const tag = document.activeElement && document.activeElement.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        if (document.querySelector('.master-modal-overlay:not(.hidden)')) return;
-        let handled = true;
-        switch (e.code) {
-            case 'ArrowLeft':  leNudge(-1, e); break;
-            case 'ArrowRight': leNudge(1, e); break;
-            case 'ArrowUp':    leMove(-1); break;
-            case 'ArrowDown':  leMove(1); break;
-            case 'KeyE':       leStartEdit(); break;
-            case 'KeyT':       leSetToPlayhead(); break;
-            case 'KeyR':       leSeekToLine(leFocus, true); break;
-            case 'Backspace':  break; // on the list this deletes a stamp; here it does nothing, by design
-            default: handled = false;
-        }
-        if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
-    }, true);
 
     audioEl.addEventListener('timeupdate', () => {
         updateTimeRemainingLabel();
@@ -5993,8 +5871,8 @@
         }
         captureTimestamp();
     });
-    undoBtn.addEventListener('click', undoLastTimestamp);
-    redoBtn.addEventListener('click', redoLastUndo);
+    undoBtn.addEventListener('click', () => histStep(-1));
+    redoBtn.addEventListener('click', () => histStep(1));
 
     speedPicker.addEventListener('change', () => {
         audioEl.playbackRate = parseFloat(speedPicker.value);
@@ -6016,6 +5894,7 @@
         let amount = parseFloat(massShiftAmount.value) || 0.1;
         if (massShiftUnit.value === 'ms') amount = amount / 1000;
         if (syncedData.length === 0) return showToast("No timestamps to shift on this track.", 'warning');
+        histRecord();
         syncedData.forEach(item => {
             item.time = Math.max(0, item.time + (direction * amount));
         });
@@ -6025,19 +5904,39 @@
     }
 
     // ── Customizable keybinds ────────────────────────────────────────────
-    const KEYBINDS_STORAGE_KEY = 'lyrixmatch_keybinds_v1';
+    // One key per action, meaning the same kind of thing in every view. "The line" is the line just stamped
+    // in the List, the focused line in the Line Editor, and the selected word's line in the Word Editor.
+    // v2: the meanings changed in the keybind overhaul, so v1 custom keys are not carried over.
+    const KEYBINDS_STORAGE_KEY = 'lyrixmatch_keybinds_v2';
     const DEFAULT_KEYBINDS = {
-        stamp:      { code: 'ArrowDown',  label: 'Stamp current line' },
-        undo:       { code: 'ArrowUp',    label: 'Undo last stamp' },
-        delete:     { code: 'Backspace',  label: 'Delete current line\'s stamp' },
-        playPause:  { code: 'Space',      label: 'Play / pause' },
-        seekBack:   { code: 'ArrowLeft',  label: 'Seek back 5s' },
-        seekFwd:    { code: 'ArrowRight', label: 'Seek forward 5s' },
-        flag:       { code: 'KeyF',       label: 'Flag line for review' },
-        editAbove:  { code: 'KeyE',       label: 'Edit the line above' },
-        prevFlag:   { code: 'BracketLeft',  label: 'Jump to previous flagged line' },
-        nextFlag:   { code: 'BracketRight', label: 'Jump to next flagged line' },
+        playPause: { code: 'Space',        group: 'Playback', label: 'Play / pause' },
+        seekBack:  { code: 'Comma',        group: 'Playback', label: 'Seek back 5 s' },
+        seekFwd:   { code: 'Period',       group: 'Playback', label: 'Seek forward 5 s' },
+        replay:    { code: 'KeyR',         group: 'Playback', label: 'Replay the line' },
+        playWord:  { code: 'KeyW',         group: 'Playback', label: 'Play only the selected word (Word Editor)' },
+        loop:      { code: 'KeyL',         group: 'Playback', label: 'Loop the line (Line Editor, Word Editor)' },
+        prevLine:  { code: 'ArrowUp',      group: 'Moving around', label: 'Previous line (changes nothing)' },
+        nextLine:  { code: 'ArrowDown',    group: 'Moving around', label: 'Next line (changes nothing)' },
+        nextWord:  { code: 'Tab',          group: 'Moving around', label: 'Next word; with Shift, previous word (Word Editor)' },
+        viewList:  { code: 'Digit1',       group: 'Moving around', label: 'Show the List' },
+        viewLine:  { code: 'Digit2',       group: 'Moving around', label: 'Show the Line Editor' },
+        viewWord:  { code: 'Digit3',       group: 'Moving around', label: 'Show the Word Editor' },
+        timeIt:    { code: 'KeyF',         group: 'Timing', label: 'Time it now: stamp the line and move on (List) · set the line to the playhead (Line Editor) · hold while the word is sung (Word Editor)' },
+        nudgeBack: { code: 'ArrowLeft',    group: 'Timing', label: 'Move earlier (Alt 0.01 s, Shift bigger steps)' },
+        nudgeFwd:  { code: 'ArrowRight',   group: 'Timing', label: 'Move later (Alt 0.01 s, Shift bigger steps)' },
+        clear:     { code: 'Backspace',    group: 'Timing', label: 'Clear the line\'s time (in the List the pointer moves back to it, so the time-it key re-stamps it)' },
+        edit:      { code: 'KeyE',         group: 'Text and flags', label: 'Edit the line\'s words (Word Editor: the selected word\'s syllables)' },
+        flag:      { code: 'KeyM',         group: 'Text and flags', label: 'Flag the line for review' },
+        prevFlag:  { code: 'BracketLeft',  group: 'Text and flags', label: 'Previous flagged line' },
+        nextFlag:  { code: 'BracketRight', group: 'Text and flags', label: 'Next flagged line' },
     };
+    // Shown in Settings > Keybinds but not rebindable.
+    const FIXED_KEYS = [
+        ['Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z)', 'Undo / redo the last timing change, in any view'],
+        ['Alt / Shift with Move earlier / later', 'Fine (0.01 s) / bigger steps (1 s for lines, 0.5 s for words)'],
+        ['Enter / Esc', 'Save / cancel in text boxes and dialogs; Esc also clears the Word Editor selection'],
+        ['Ctrl+S · Ctrl+Shift+S · Ctrl+O', 'Save project · Save as · Open project'],
+    ];
     let keybinds = loadKeybinds();
 
     function loadKeybinds() {
@@ -6063,13 +5962,15 @@
         const SPECIAL = {
             ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
             Space: 'Space', Backspace: '⌫', Enter: 'Enter', Escape: 'Esc',
-            Tab: 'Tab', Delete: 'Del',
+            Tab: 'Tab', Delete: 'Del', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'",
+            BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backquote: '`', Backslash: '\\',
         };
         if (SPECIAL[code]) return SPECIAL[code];
         if (code.startsWith('Key')) return code.slice(3);
         if (code.startsWith('Digit')) return code.slice(5);
         return code;
     }
+    const keyName = (action) => friendlyKeyName(keybinds[action] || '');
 
     // ── Keybinds (Settings > Keybinds section) ──────────────────────────
     const keybindsListEl = document.getElementById('keybinds-list');
@@ -6077,19 +5978,32 @@
 
     function renderKeybindsList() {
         keybindsListEl.innerHTML = '';
+        let group = null;
+        const heading = (text) => {
+            const h = document.createElement('div');
+            h.style.cssText = 'margin:14px 0 2px; font-size:0.72em; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#71717a;';
+            h.textContent = text; keybindsListEl.appendChild(h);
+        };
+        const rowStyle = 'display:flex; align-items:center; justify-content:space-between; gap:14px; padding:9px 4px; border-bottom:1px solid var(--border-color);';
         for (const action in DEFAULT_KEYBINDS) {
+            if (DEFAULT_KEYBINDS[action].group !== group) heading(group = DEFAULT_KEYBINDS[action].group);
             const row = document.createElement('div');
-            row.className = 'keybind-row';
-            row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:10px 4px; border-bottom:1px solid var(--border-color);';
+            row.className = 'keybind-row'; row.style.cssText = rowStyle;
             const isCapturing = capturingAction === action;
             row.innerHTML = `
                 <span style="color:#a1a1aa;">${escHtml(DEFAULT_KEYBINDS[action].label)}</span>
-                <button class="btn-secondary btn-sm keybind-capture-btn" data-action="${action}" style="min-width:110px; ${isCapturing ? 'border-color: var(--accent-color); color: var(--accent-color);' : ''}">
-                    ${isCapturing ? 'Press a key…' : friendlyKeyName(keybinds[action])}
+                <button class="btn-secondary btn-sm keybind-capture-btn" data-action="${action}" style="min-width:110px; flex-shrink:0; ${isCapturing ? 'border-color: var(--accent-color); color: var(--accent-color);' : ''}">
+                    ${isCapturing ? 'Press a key…' : escHtml(friendlyKeyName(keybinds[action]))}
                 </button>
             `;
             keybindsListEl.appendChild(row);
         }
+        heading('Fixed');
+        FIXED_KEYS.forEach(([keys, what]) => {
+            const row = document.createElement('div'); row.style.cssText = rowStyle;
+            row.innerHTML = `<span style="color:#a1a1aa;">${escHtml(what)}</span><span style="color:#d4d4d8; font-size:0.85em; text-align:right;">${escHtml(keys)}</span>`;
+            keybindsListEl.appendChild(row);
+        });
         keybindsListEl.querySelectorAll('.keybind-capture-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 capturingAction = btn.dataset.action;
@@ -6108,6 +6022,8 @@
         e.preventDefault();
         e.stopPropagation();
         if (e.code === 'Escape') { capturingAction = null; renderKeybindsList(); return; }
+        if (/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$|^(CapsLock|ContextMenu)$/.test(e.code)) return;   // wait for a real key
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') { showToast('Enter is kept for saving text boxes and dialogs. Choose another key.', 'warning'); return; }
         // Prevent silently binding two actions to the same key.
         const clashAction = Object.keys(keybinds).find(a => a !== capturingAction && keybinds[a] === e.code);
         if (clashAction) {
@@ -6118,6 +6034,7 @@
         capturingAction = null;
         saveKeybinds();
         renderKeybindsList();
+        refreshKeyHints();
     }, true); // capture phase, so this runs before the main sync-screen shortcut handler
 
     document.getElementById('keybinds-reset-btn').addEventListener('click', async () => {
@@ -6127,7 +6044,222 @@
         for (const action in DEFAULT_KEYBINDS) keybinds[action] = DEFAULT_KEYBINDS[action].code;
         saveKeybinds();
         renderKeybindsList();
+        refreshKeyHints();
     });
+
+    // ── One undo history for every timing change ─────────────────────────
+    // Stamps, nudges, clears, flags, word edits, shifts and AI runs all record a step first: a snapshot of
+    // the track's stamps, pointer and flags. Ctrl+Z / Ctrl+Y and every Undo / Redo button walk it, in any
+    // view. Each track keeps its own history; steps from before a lyrics edit cannot be restored (the line
+    // numbers no longer match). Runs of nudges on one target within 1.5 s are one step.
+    const HIST_MAX = 150;
+    function histOf(t = batchTracks[currentTrackIndex]) { return t ? (t._hist || (t._hist = { undo: [], redo: [] })) : null; }
+    function histSnap(t) {
+        const cur = t === batchTracks[currentTrackIndex];
+        return { data: JSON.stringify(cur ? syncedData : (t.syncedData || [])), cur: cur ? currentLineIndex : (t.lastIndex || 0), flags: JSON.stringify(t.flaggedLines || []), lyrics: t.rawLyrics };
+    }
+    function histRecord(key, t = batchTracks[currentTrackIndex]) {
+        const h = histOf(t); if (!h) return;
+        const last = h.undo[h.undo.length - 1], now = performance.now();
+        if (key && last && last.key === key && now - last.at < 1500) { last.at = now; return; }
+        h.undo.push({ ...histSnap(t), key: key || null, at: now });
+        if (h.undo.length > HIST_MAX) h.undo.shift();
+        h.redo.length = 0;
+        updateUndoRedoButtons();
+    }
+    // After an edit: drops the step it recorded if nothing actually changed. Returns whether something did.
+    function histSettle() {
+        const t = batchTracks[currentTrackIndex], h = histOf(t), last = h && h.undo[h.undo.length - 1];
+        if (!last) return false;
+        const now = histSnap(t);
+        if (last.data === now.data && last.flags === now.flags && last.cur === now.cur) { h.undo.pop(); updateUndoRedoButtons(); return false; }
+        return true;
+    }
+    function histStep(dir) {   // -1 undo, +1 redo
+        const t = batchTracks[currentTrackIndex], h = histOf(t);
+        if (!h || !isSyncingActive) return;
+        commitActiveInlineEditIfAny();
+        const from = dir < 0 ? h.undo : h.redo, to = dir < 0 ? h.redo : h.undo;
+        const s = from.pop();
+        if (!s) { showToast(dir < 0 ? 'Nothing to undo.' : 'Nothing to redo.', 'info', 2500); return; }
+        if (s.lyrics !== t.rawLyrics) {
+            from.length = 0; updateUndoRedoButtons();
+            showToast('The lyrics were edited since then, so earlier timing changes can no longer be undone here.', 'info', 6000);
+            return;
+        }
+        to.push({ ...histSnap(t), key: null, at: 0 });
+        syncedData = JSON.parse(s.data); t.syncedData = syncedData;
+        currentLineIndex = s.cur; t.flaggedLines = JSON.parse(s.flags);
+        wvSel = null; wvSig = ''; leEls.text.dataset.sig = '';
+        saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus(); updateFlagCount(); updateUndoRedoButtons();
+        if (wordViewActive) renderWordView();
+        if (isKaraokeModeActive) renderLineEditor();
+    }
+
+    // ── Keyboard: one dispatcher for the Sync screen ────────────────────
+    // Works whatever has focus, except while typing in a text box or with a dialog open; using a dropdown,
+    // slider or button in a side panel does not swallow the keys. The bound key's default is always
+    // prevented, so Space never also clicks a focused button and arrows never change a focused dropdown.
+    const REPEATABLE_ACTIONS = new Set(['seekBack', 'seekFwd', 'prevLine', 'nextLine', 'nextWord', 'nudgeBack', 'nudgeFwd']);
+    function isTypingTarget(el) {
+        if (!el) return false;
+        if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+        if (el.tagName !== 'INPUT') return false;
+        return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image'].includes((el.type || 'text').toLowerCase());
+    }
+    // The List's target is the line just stamped: the last real line above the pointer.
+    function listTarget() {
+        let t = currentLineIndex - 1;
+        while (t >= 0 && !isSyncLine(lyricsLines[t])) t--;
+        return t;
+    }
+    function listMove(dir) {
+        let i = currentLineIndex + dir;
+        while (i >= 0 && i < lyricsLines.length && !isSyncLine(lyricsLines[i])) i += dir;
+        if (i < 0 || i > lyricsLines.length) return;
+        if (i === lyricsLines.length && dir < 0) return;
+        const prevEl = document.getElementById(`line-${currentLineIndex}`);
+        if (prevEl) prevEl.classList.remove('active');
+        currentLineIndex = Math.min(i, lyricsLines.length);
+        const el = document.getElementById(`line-${currentLineIndex}`);
+        if (el) { el.classList.remove('locked'); el.classList.add('active'); }
+        batchTracks[currentTrackIndex].lastIndex = currentLineIndex;
+        updateVisualFocus();
+    }
+    function nudgeStampOf(i, sign, e) {
+        const st = syncedData.find(s => s.index === i);
+        if (!st) { showToast(`That line has no time yet — press ${keyName('timeIt')} to stamp it.`, 'info', 4000); return; }
+        const step = e.shiftKey ? 1 : (e.altKey ? 0.01 : (settings.trimStepSize || 0.1));
+        histRecord(`nudge ${i}`);
+        st.time = Math.max(0, Math.round((st.time + sign * step) * 1000) / 1000);
+        unflagLine(i);
+        const indicator = document.getElementById(`stamp-val-${i}`);
+        if (indicator) indicator.innerText = formatLrcTime(st.time);
+        saveCurrentTrackProgress();
+        // Hear the result: play from the new time once the key is let go for a moment.
+        clearTimeout(inlineEditPreviewTimer);
+        inlineEditPreviewTimer = setTimeout(() => seekAndPlay(Math.max(0, st.time + (parseFloat(globalOffsetSelector.value) || 0))), 250);
+    }
+    function clearStampOf(i, movePointer) {
+        if (i < 0 || !syncedData.some(s => s.index === i)) { showToast('That line has no time to clear.', 'info', 3000); return; }
+        histRecord();
+        syncedData = syncedData.filter(s => s.index !== i);
+        if (movePointer) currentLineIndex = i;
+        saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus();
+    }
+    function toggleFlagOf(i) {
+        if (i < 0 || !isSyncLine(lyricsLines[i])) return;
+        histRecord();
+        const t = batchTracks[currentTrackIndex], flags = t.flaggedLines || [];
+        const k = flags.indexOf(i);
+        if (k === -1) flags.push(i); else flags.splice(k, 1);
+        t.flaggedLines = flags.sort((a, b) => a - b);
+        saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus(); updateFlagCount();
+        showToast(k === -1 ? `Line ${i + 1} flagged for review.` : `Flag removed from line ${i + 1}.`, 'info', 2000);
+    }
+    function wvStepWord(dir) {
+        const st = wvFocusStamp();
+        if (!st) { wvMove(dir); return; }
+        let n = wvSel && wvSel.idx === st.index ? wvSel.n + dir : (dir > 0 ? 0 : st.words.length - 1);
+        let line = st;
+        if (n < 0 || n >= st.words.length) {
+            const timed = wvTimed().filter(s => s.words && s.words.length), k = timed.indexOf(st);
+            line = timed[k + dir]; if (!line) return;
+            n = dir > 0 ? 0 : line.words.length - 1;
+            wvFocus = line.index;
+        }
+        wvSel = { idx: line.index, n, kind: 'move' };
+        wvPinnedUntil = performance.now() + 900;
+        renderWordView();
+    }
+    function onlyIn(view, what) { showToast(`${what} works in the ${view} — press ${keyName(view === 'Word Editor' ? 'viewWord' : 'viewLine')} to open it.`, 'info', 3500); }
+    function runKeyAction(action, e) {
+        const view = currentView();
+        const dir = (action === 'prevLine' || action === 'nudgeBack' || action === 'seekBack' || action === 'prevFlag') ? -1 : 1;
+        switch (action) {
+            case 'playPause': wavePlayBtn.click(); break;
+            case 'seekBack': case 'seekFwd':
+                setCurrentAudioPlayheadPosition(Math.min(getEffectiveDuration() || 0, Math.max(0, audioEl.currentTime + dir * 5))); break;
+            case 'replay':
+                if (view === 'word') wvReplay();
+                else if (view === 'line') leSeekToLine(leFocus, true);
+                else { const st = syncedData.find(s => s.index === listTarget()); if (st && audioEl.src) seekAndPlay(Math.max(0, st.time + (parseFloat(globalOffsetSelector.value) || 0))); }
+                break;
+            case 'playWord': if (view === 'word') wvPlayWord(); else onlyIn('Word Editor', 'Playing one word'); break;
+            case 'loop': if (view === 'list') onlyIn('Line Editor', 'Looping a line'); else toggleLoop(); break;
+            case 'prevLine': case 'nextLine':
+                if (view === 'word') wvMove(dir); else if (view === 'line') leMove(dir); else listMove(dir); break;
+            case 'nextWord': if (view === 'word') wvStepWord(e.shiftKey ? -1 : 1); else onlyIn('Word Editor', 'Moving between words'); break;
+            case 'viewList': selectView('list'); break;
+            case 'viewLine': selectView('line'); break;
+            case 'viewWord': selectView('word'); break;
+            case 'timeIt':
+                if (view === 'word') { if (!wvHold) wvHoldDown(); }
+                else if (view === 'line') leSetToPlayhead();
+                else captureTimestamp();
+                break;
+            case 'nudgeBack': case 'nudgeFwd':
+                if (view === 'word') wvNudge(dir, e); else if (view === 'line') leNudge(dir, e); else nudgeStampOf(listTarget(), dir, e); break;
+            case 'clear':
+                if (view === 'word') showToast('In the Word Editor, drag or nudge a word instead. To clear the whole line\'s time, use the List or Line Editor.', 'info', 4000);
+                else if (view === 'line') { clearStampOf(leFocus, false); leEls.text.dataset.sig = ''; renderLineEditor(); }
+                else clearStampOf(listTarget(), true);
+                break;
+            case 'edit':
+                if (view === 'word') wvEditSyllables(); else if (view === 'line') leStartEdit(); else openInlineEditForLine(listTarget());
+                break;
+            case 'flag': toggleFlagOf(view === 'word' ? wvFocus : view === 'line' ? leFocus : listTarget()); break;
+            case 'prevFlag': case 'nextFlag': {
+                jumpToFlagged(dir);
+                const f = flagReviewCursor;
+                if (f >= 0 && view === 'line') { leFocus = f; lePinnedUntil = performance.now() + 1500; leEls.text.dataset.sig = ''; renderLineEditor(); }
+                if (f >= 0 && view === 'word') { wvFocus = f; wvSel = null; wvPinnedUntil = performance.now() + 1500; renderWordView(); }
+                break;
+            }
+        }
+    }
+    window.addEventListener('keydown', (e) => {
+        if (capturingAction || !isSyncingActive || isTypingTarget(document.activeElement)) return;
+        if (document.querySelector('.master-modal-overlay:not(.hidden)')) return;
+        if (e.ctrlKey || e.metaKey) {
+            if (e.altKey) return;
+            if (e.code === 'KeyZ') histStep(e.shiftKey ? 1 : -1);
+            else if (e.code === 'KeyY') histStep(1);
+            else return;
+            e.preventDefault(); e.stopImmediatePropagation();
+            return;
+        }
+        if (e.code === 'Escape') {
+            if (wordViewActive && wvSel) { wvSel = null; renderWordView(); e.preventDefault(); }
+            return;
+        }
+        const action = Object.keys(keybinds).find(a => keybinds[a] === e.code);
+        if (!action) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.repeat && !REPEATABLE_ACTIONS.has(action)) return;
+        runKeyAction(action, e);
+    }, true);
+    window.addEventListener('keyup', (e) => { if (wvHold && e.code === keybinds.timeIt) { e.preventDefault(); wvHoldUp(); } }, true);
+
+    // The on-screen key hints and button tooltips always show the current keybinds.
+    function refreshKeyHints() {
+        const K = (a) => `<kbd>${escHtml(keyName(a))}</kbd>`, T = (id, text) => { const b = document.getElementById(id); if (b) b.title = text; };
+        document.getElementById('le-keys').innerHTML =
+            `${K('nudgeBack')} ${K('nudgeFwd')} move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s) &nbsp;·&nbsp; ${K('prevLine')} ${K('nextLine')} previous / next line &nbsp;·&nbsp; ${K('timeIt')} set it to the playhead &nbsp;·&nbsp; ${K('clear')} clear its time<br>` +
+            `${K('edit')} edit its words &nbsp;·&nbsp; ${K('replay')} replay &nbsp;·&nbsp; ${K('loop')} loop &nbsp;·&nbsp; ${K('flag')} flag &nbsp;·&nbsp; ${K('playPause')} play / pause &nbsp;·&nbsp; ${K('seekBack')} ${K('seekFwd')} ∓5 s &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo`;
+        document.querySelector('#word-view .wv-hint').innerHTML =
+            `Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · ` +
+            `${K('timeIt')} hold while each word is sung · ${K('nudgeBack')} ${K('nudgeFwd')} nudge the selection (<kbd>Alt</kbd> finer, <kbd>Shift</kbd> bigger) · ${K('nextWord')} next word · ` +
+            `${K('edit')} or double-click: split / merge syllables · ${K('prevLine')} ${K('nextLine')} previous / next line · ${K('replay')} replay · ${K('playWord')} play the word · ${K('loop')} loop · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo`;
+        T('le-minus', `Move this line earlier (${keyName('nudgeBack')})`); T('le-plus', `Move this line later (${keyName('nudgeFwd')})`); T('le-loop', `Repeat this line (${keyName('loop')})`);
+        T('wv-prev', `Previous timed line (${keyName('prevLine')})`); T('wv-next', `Next timed line (${keyName('nextLine')})`);
+        T('wv-replay', `Play this line from its start (${keyName('replay')})`); T('wv-play-word', `Play only the selected word, or the two syllables around a selected divider (${keyName('playWord')})`);
+        T('wv-loop', `Repeat this line while you edit it (${keyName('loop')})`);
+        T('wv-undo', 'Undo the last timing change (Ctrl+Z)'); T('wv-redo', 'Redo (Ctrl+Y)'); T('undo-btn', 'Undo the last timing change (Ctrl+Z)'); T('redo-btn', 'Redo (Ctrl+Y)');
+        T('word-view-btn', `Word Editor (${keyName('viewWord')})`); T('mode-toggle-btn', `Line Editor (${keyName('viewLine')}): play the song, nudge each line's time and fix its words`);
+    }
+    refreshKeyHints();
+    updateUndoRedoButtons();
 
     // ── App settings ─────────────────────────────────────────────────────
     const SETTINGS_STORAGE_KEY = 'lyrixmatch_settings_v1';
@@ -6440,7 +6572,8 @@
         const trackRef = batchTracks[currentTrackIndex];
         const snapshotData = syncedData.map(s => ({ ...s }));
         const snapshotLineIndex = currentLineIndex;
-        syncedData = []; currentLineIndex = 0; redoStack = []; updateUndoRedoButtons(); saveCurrentTrackProgress(); loadTrackIntoWorkspace(currentTrackIndex);
+        histRecord();
+        syncedData = []; currentLineIndex = 0; saveCurrentTrackProgress(); loadTrackIntoWorkspace(currentTrackIndex);
         showToast('Stamps cleared.', 'warning', 8000, {
             label: 'Undo',
             onClick: () => {
@@ -6625,6 +6758,7 @@
     // `wordsRes` = the word pass of a Lines + words run: its word (and syllable) times replace the
     // line pass's own, and lines whose words had to be spaced evenly are flagged too.
     function applyAlignResult(track, lines, res, wordsRes) {
+        histRecord(null, track);
         const snapshot = { track, syncedData: (track.syncedData || []).map(s => ({ ...s })), flaggedLines: [...(track.flaggedLines || [])], lastIndex: track.lastIndex };
         const wordsBy = wordsRes && Array.isArray(wordsRes.lines) ? new Map(wordsRes.lines.map(w => [w.index, w])) : null;
         // C8: a line whose words were fixed by hand keeps its time and words (words are relative to the line time).
@@ -6646,7 +6780,7 @@
         track.flaggedLines = Array.from(new Set([...snapshot.flaggedLines, ...low])).sort((a, b) => a - b);
         track.lastIndex = 0;
         if (batchTracks[currentTrackIndex] === track) {
-            syncedData = track.syncedData; currentLineIndex = 0; redoStack = []; updateUndoRedoButtons();
+            syncedData = track.syncedData; currentLineIndex = 0; updateUndoRedoButtons();
             saveCurrentTrackProgress();
             loadTrackIntoWorkspace(currentTrackIndex);
         } else {
@@ -6963,6 +7097,7 @@
             showToast('Could not hear that line clearly in this stretch, so it was left as it was. Try nudging a neighbouring line closer, or time it by hand.', 'warning', 9000);
             return;
         }
+        histRecord();
         let stamp = stampOf(index);
         if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; delete stamp.wordsHand; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
         else { syncedData.push({ index, time: hit.time, text: lyricsLines[index], ...(wordMode() && hit.words && hit.words.length ? { words: hit.words } : {}) }); syncedData.sort((a, b) => a.index - b.index); }
@@ -7044,6 +7179,7 @@
             return;
         }
 
+        histRecord();
         const wordsBefore = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated }]));
         const flagsBefore = [...(track.flaggedLines || [])];
         const byIndex = new Map(res.lines.map(r => [r.index, r]));
@@ -7265,61 +7401,6 @@
         });
     });
 
-    window.addEventListener('keydown', async (e) => {
-        if (!isSyncingActive) return;
-        if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'SELECT') return;
-        // Belt-and-suspenders on top of the activeElement check above: if any
-        // modal is open (Edit Lyrics, Fetch Lyrics, Settings, etc.), always
-        // suppress these shortcuts outright. Relying on focus-timing alone is
-        // flaky — e.g. a modal's `setTimeout(() => textarea.focus())` leaves
-        // a brief window where activeElement is still the button that opened
-        // it, during which a stray keystroke gets intercepted here instead of
-        // reaching the textarea. This check has no such race.
-        if (document.querySelector('.master-modal-overlay:not(.hidden)')) return;
-
-        if (e.code === keybinds.stamp)     { e.preventDefault(); captureTimestamp(); }
-        if (e.code === keybinds.undo)      { e.preventDefault(); undoLastTimestamp(); }
-        if (e.code === keybinds.playPause) { e.preventDefault(); wavePlayBtn.click(); }
-        if (e.code === keybinds.seekBack)  { e.preventDefault(); setCurrentAudioPlayheadPosition(Math.max(0, audioEl.currentTime - 5)); }
-        if (e.code === keybinds.seekFwd)   { e.preventDefault(); setCurrentAudioPlayheadPosition(Math.min(getEffectiveDuration() || 0, audioEl.currentTime + 5)); }
-        if (e.code === keybinds.flag) {
-            e.preventDefault();
-            // Flag the last real line above the current pointer — skip blanks
-            let targetLine = currentLineIndex - 1;
-            while (targetLine >= 0 && !isSyncLine(lyricsLines[targetLine])) targetLine--;
-            if (targetLine >= 0) {
-                const flags = batchTracks[currentTrackIndex].flaggedLines || [];
-                const idx = flags.indexOf(targetLine);
-                if (idx === -1) flags.push(targetLine);
-                else flags.splice(idx, 1);
-                batchTracks[currentTrackIndex].flaggedLines = flags;
-                saveCurrentTrackProgress();
-                rebuildProductionDOM();
-                updateVisualFocus();
-                updateFlagCount();
-            }
-        }
-        if (e.code === keybinds.nextFlag) { e.preventDefault(); jumpToFlagged(1); }
-        if (e.code === keybinds.prevFlag) { e.preventDefault(); jumpToFlagged(-1); }
-        if (e.code === keybinds.editAbove) {
-            e.preventDefault();
-            // Same "last real line above the pointer, skip blanks" logic as
-            // the flag keybind.
-            let targetLine = currentLineIndex - 1;
-            while (targetLine >= 0 && !isSyncLine(lyricsLines[targetLine])) targetLine--;
-            if (targetLine >= 0) openInlineEditForLine(targetLine);
-        }
-        if (e.code === keybinds.delete) {
-            e.preventDefault();
-            redoStack = []; // a new edit invalidates any pending redo history
-            updateUndoRedoButtons();
-            const hadStamp = syncedData.some(item => item.index === currentLineIndex);
-            syncedData = syncedData.filter(item => item.index !== currentLineIndex);
-            const indicator = document.getElementById(`stamp-val-${currentLineIndex}`);
-            if (indicator) indicator.innerText = "--:--.--";
-            if (hadStamp) saveCurrentTrackProgress();
-        }
-    });
 
     // Settings > "When switching tracks with unfinished stamping"
     function trackHasUnfinishedStamping(track) {
