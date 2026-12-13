@@ -1797,6 +1797,8 @@
                         <span class="wv-nav">
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
+                            <button class="btn-secondary" id="wv-play-word" title="Play only the selected word, or the two syllables around a selected divider (W)">▶ Word</button>
+                            <button class="btn-secondary" id="wv-loop" title="Repeat this line while you edit it (L)">⟲ Loop</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
                         </span>
                     </div>
@@ -1809,7 +1811,7 @@
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
                     <div class="wv-chips" id="wv-chips"></div>
-                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line</div>
+                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line</div>
                 </div>
                 <div id="lyric-line-context-menu" class="lyric-line-context-menu hidden">
                     <button data-line-action="dup-above">⧉ Duplicate Line Above</button>
@@ -5081,7 +5083,7 @@
     }
     function wvStartLoop() {
         if (wvRaf) return;
-        const tick = () => { wvRaf = 0; if (!wordViewActive) return; renderWordView(); if (!audioEl.paused) wvRaf = requestAnimationFrame(tick); };
+        const tick = () => { wvRaf = 0; if (!wordViewActive) return; wvPlayGuard(); renderWordView(); if (!audioEl.paused) wvRaf = requestAnimationFrame(tick); };
         wvRaf = requestAnimationFrame(tick);
     }
     audioEl.addEventListener('play', () => { if (wordViewActive) wvStartLoop(); });
@@ -5423,6 +5425,33 @@
         const st = wvTimed().find(s => s.index === wvFocus);
         if (st) wvSeek(st.time + wvOffset(), true);
     }
+    // C6 playback helpers: play just the selection (stops at its end), and loop the focused line.
+    let wvStop = null, wvLoop = false;   // wvStop: the [start, end] being played by W
+    audioEl.addEventListener('pause', () => { wvStop = null; });
+    function wvPlayGuard() {
+        const t = audioEl.currentTime || 0;
+        if (wvStop && (t < wvStop[0] - 0.25 || t > wvStop[1] + 0.25)) wvStop = null;   // seeked elsewhere
+        if (wvStop && t >= wvStop[1]) { audioEl.pause(); return; }
+        if (!wvLoop || wvHold || wvDrag || audioEl.paused) return;
+        const st = wvTimed().find(s => s.index === wvFocus);
+        if (st && t >= st.time + wvOffset() + wvSpan) { wvPinnedUntil = performance.now() + 900; setCurrentAudioPlayheadPosition(st.time + wvOffset()); }
+    }
+    function wvPlayWord() {
+        const st = wvFocusStamp();
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then press W to hear just that word.', 'info', 4000); return; }
+        const w = st.words[wvSel.n], P = wvParts(w);
+        const [a, z] = wvSel.kind === 'syl' && P ? [P[wvSel.j - 1].t, P[wvSel.j].e] : [w.t, w.e];
+        wvSeek(st.time + wvOffset() + a, true);
+        wvStop = [st.time + wvOffset() + a, st.time + wvOffset() + z];
+    }
+    const wvLoopBtn = document.getElementById('wv-loop');
+    function wvToggleLoop() {
+        wvLoop = !wvLoop;
+        wvLoopBtn.style.borderColor = wvLoop ? 'var(--accent-color)' : '';
+        wvLoopBtn.setAttribute('aria-pressed', wvLoop);
+    }
+    document.getElementById('wv-play-word').addEventListener('click', wvPlayWord);
+    wvLoopBtn.addEventListener('click', wvToggleLoop);
     wvEls.btn.addEventListener('click', () => setWordViewActive(!wordViewActive));
     document.getElementById('wv-prev').addEventListener('click', () => wvMove(-1));
     document.getElementById('wv-next').addEventListener('click', () => wvMove(1));
@@ -5440,6 +5469,8 @@
         else if (e.code === 'ArrowRight') wvNudge(1, e);
         else if (e.code === 'KeyF') { if (!e.repeat && !wvHold) wvHoldDown(); }
         else if (e.code === 'Enter' || e.code === 'NumpadEnter') wvEditSyllables();
+        else if (e.code === 'KeyW') wvPlayWord();
+        else if (e.code === 'KeyL') wvToggleLoop();
         else if (e.code === 'Escape' && wvSel) { wvSel = null; renderWordView(); }
         else return;
         e.preventDefault(); e.stopImmediatePropagation();
