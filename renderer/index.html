@@ -5123,7 +5123,7 @@
         const span = wvDrag ? wvDrag.span : Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
 
         // Rebuild the DOM only when the line (or its words) changes; per frame only the fill moves.
-        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}${w.parts ? ':' + w.parts.map(p => `${p.t}-${p.e}`).join(';') : ''}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}|${st.wordsSource || ''}|${wvOffset()}|${currentFinePeaks() ? (vocalsOnlyActive ? 'v' : 'm') : '-'}|${span}|${wvSel && wvSel.idx === st.index ? `${wvSel.n}${wvSel.kind}${wvSel.j || ''}` : ''}`;
+        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}${w.parts ? ':' + w.parts.map(p => `${p.t}-${p.e}`).join(';') : ''}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}|${st.wordsHand ? 1 : 0}|${st.wordsSource || ''}|${wvOffset()}|${currentFinePeaks() ? (vocalsOnlyActive ? 'v' : 'm') : '-'}|${span}|${wvSel && wvSel.idx === st.index ? `${wvSel.n}${wvSel.kind}${wvSel.j || ''}` : ''}`;
         wvSpan = span;
         if (sig !== wvSig) {
             wvSig = sig;
@@ -5142,6 +5142,7 @@
                 wvEls.badges.innerHTML = st.wordsEstimated
                     ? `<span class="wv-badge est">estimated — not heard clearly, words spaced evenly</span>`
                     : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`;
+                if (st.wordsHand) wvEls.badges.innerHTML += ` <span class="wv-badge ok" title="Word timing and Auto-Align leave this line as it is. Right-click the line in the list and re-time it to let the AI redo it.">fixed by hand — kept when the AI runs again</span>`;
                 words.forEach((w, n) => {
                     const seek = (e) => { e.stopPropagation(); wvSeek(base + w.t, true); };
                     const title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
@@ -5351,21 +5352,23 @@
     function wvRecord(st, key, before) {
         const last = wvUndo[wvUndo.length - 1], now = performance.now();
         if (key && last && last.key === key && last.st === st && now - last.at < 1500) { last.at = now; return; }   // a run of nudges is one step
-        wvUndo.push({ st, track: batchTracks[currentTrackIndex], words: before || wvCopyWords(st), key, at: now });
+        wvUndo.push({ st, track: batchTracks[currentTrackIndex], words: before || wvCopyWords(st), hand: !!st.wordsHand, key, at: now });
+        st.wordsHand = true;
         if (wvUndo.length > 200) wvUndo.shift();
         wvRedo.length = 0; wvUpdateUndoBtns();
     }
     // Drops the last step again if the edit turned out to change nothing (e.g. blocked by a neighbour).
     function wvSettle(st) {
         const last = wvUndo[wvUndo.length - 1];
-        if (last && last.st === st && JSON.stringify(last.words) === JSON.stringify(st.words)) { wvUndo.pop(); wvUpdateUndoBtns(); }
+        if (last && last.st === st && JSON.stringify(last.words) === JSON.stringify(st.words)) { wvUndo.pop(); if (!last.hand) delete st.wordsHand; wvUpdateUndoBtns(); }
     }
     function wvUndoRedo(from, to) {
         while (from.length) {
             const en = from.pop();
             if (en.track !== batchTracks[currentTrackIndex] || !syncedData.includes(en.st)) continue;
-            to.push({ ...en, words: wvCopyWords(en.st), key: null });
+            to.push({ ...en, words: wvCopyWords(en.st), hand: !!en.st.wordsHand, key: null });
             en.st.words = en.words;
+            if (en.hand) en.st.wordsHand = true; else delete en.st.wordsHand;
             wvFocus = en.st.index; wvSel = null; wvPinnedUntil = performance.now() + 900;
             saveCurrentTrackProgress();
             break;
@@ -6613,13 +6616,17 @@
     function applyAlignResult(track, lines, res, wordsRes) {
         const snapshot = { track, syncedData: (track.syncedData || []).map(s => ({ ...s })), flaggedLines: [...(track.flaggedLines || [])], lastIndex: track.lastIndex };
         const wordsBy = wordsRes && Array.isArray(wordsRes.lines) ? new Map(wordsRes.lines.map(w => [w.index, w])) : null;
-        const stamps = res.lines.map(r => {
+        // C8: a line whose words were fixed by hand keeps its time and words (words are relative to the line time).
+        const hand = new Map((track.syncedData || []).filter(s => s.wordsHand && s.words && s.words.length).map(s => [s.index, s]));
+        const stamps = res.lines.filter(r => !hand.has(r.index)).map(r => {
             const stamp = { index: r.index, time: r.time, text: lines[r.index] };
             const w = wordsBy && wordsBy.get(r.index);
             if (w && w.words && w.words.length) { stamp.words = w.words; if (w.estimated) stamp.wordsEstimated = true; }
             else if (wordMode() && r.words && r.words.length) stamp.words = r.words;
             return stamp;
         });
+        hand.forEach(s => stamps.push({ ...s }));
+        stamps.sort((a, b) => a.index - b.index);
         const low = Array.from(new Set([
             ...res.lines.filter(r => r.interpolated || r.confidence < AUTO_ALIGN_CONFIDENCE_FLOOR).map(r => r.index),
             ...stamps.filter(st => st.wordsEstimated).map(st => st.index),
@@ -6635,8 +6642,9 @@
             persistStateToLocalStorage();
             renderTrackPickerChips();
         }
-        return { snapshot, stamped: stamps.length, flagged: low.length, worded: stamps.filter(st => st.words && st.words.length).length };
+        return { snapshot, stamped: stamps.length, flagged: low.length, worded: stamps.filter(st => st.words && st.words.length).length, kept: hand.size };
     }
+    const keptNote = (n, future) => (!n ? '' : ` ${n} line${n === 1 ? '' : 's'} with words fixed by hand ${future ? 'will be kept as' : n === 1 ? 'was kept as' : 'were kept as'} ${n === 1 ? 'it' : 'they'} ${future ? (n === 1 ? 'is' : 'are') : (n === 1 ? 'was' : 'were')}.`);
     function restoreAlignSnapshot(snap) {
         const t = snap.track;
         t.syncedData = snap.syncedData; t.flaggedLines = snap.flaggedLines; t.lastIndex = snap.lastIndex;
@@ -6691,7 +6699,7 @@
 
         const out = applyAlignResult(track, lines, res);
         const total = lines.filter(isSyncLine).length;
-        showToast(`Aligned ${out.stamped} of ${total} lines${out.flagged ? ` — ${out.flagged} flagged to double-check` : ''}${deviceNote(res)}.`, 'success', 12000, {
+        showToast(`Aligned ${out.stamped} of ${total} lines${out.flagged ? ` — ${out.flagged} flagged to double-check` : ''}${deviceNote(res)}.${keptNote(out.kept)}`, 'success', 12000, {
             label: 'Undo',
             onClick: () => { restoreAlignSnapshot(out.snapshot); showToast('Previous stamps restored.', 'success'); }
         });
@@ -6743,7 +6751,7 @@
         } finally { clearAlignBusy(); }
 
         const flagged = applied.reduce((n, a) => n + a.flagged, 0);
-        let msg = `${cancelled ? 'Cancelled. ' : ''}Aligned ${applied.length} of ${targets.length} track${targets.length === 1 ? '' : 's'}${flagged ? `, ${flagged} lines flagged to double-check` : ''}.`;
+        let msg = `${cancelled ? 'Cancelled. ' : ''}Aligned ${applied.length} of ${targets.length} track${targets.length === 1 ? '' : 's'}${flagged ? `, ${flagged} lines flagged to double-check` : ''}.${keptNote(applied.reduce((n, a) => n + a.kept, 0))}`;
         if (failed.length) msg += ` Failed: ${failed.map(f => `${trackLabel(f.track)} (${f.error})`).join('; ')}.`;
         showToast(msg, failed.length ? 'warning' : 'success', 20000, applied.length ? {
             label: 'Undo all',
@@ -6927,7 +6935,7 @@
 
         const sub = lyricsLines.slice(lo, hi + 1);
         const snapshotTime = own ? own.time : null;
-        const snapshotWords = own ? own.words : undefined;
+        const snapshotWords = own ? own.words : undefined, snapshotHand = !!(own && own.wordsHand);
         const wasFlagged = (track.flaggedLines || []).includes(index);
         setAlignBusy('single');
         let res;
@@ -6945,7 +6953,7 @@
             return;
         }
         let stamp = stampOf(index);
-        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
+        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; delete stamp.wordsHand; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
         else { syncedData.push({ index, time: hit.time, text: lyricsLines[index], ...(wordMode() && hit.words && hit.words.length ? { words: hit.words } : {}) }); syncedData.sort((a, b) => a.index - b.index); }
         unflagLine(index);
         saveCurrentTrackProgress();
@@ -6960,7 +6968,7 @@
                 if (batchTracks[currentTrackIndex] !== track) return;
                 const st = syncedData.find(s => s.index === index);
                 if (snapshotTime === null) syncedData = syncedData.filter(s => s.index !== index);
-                else if (st) { st.time = snapshotTime; if (snapshotWords) st.words = snapshotWords; else delete st.words; }
+                else if (st) { st.time = snapshotTime; if (snapshotWords) st.words = snapshotWords; else delete st.words; if (snapshotHand) st.wordsHand = true; }
                 if (wasFlagged) track.flaggedLines = Array.from(new Set([...(track.flaggedLines || []), index])).sort((a, b) => a - b);
                 saveCurrentTrackProgress();
                 loadTrackIntoWorkspace(currentTrackIndex);
@@ -6999,9 +7007,10 @@
             settings.timingMode = 'word';
             saveSettings();
         }
-        const already = syncedData.filter(s => s.words && s.words.length).length;
+        const handN = syncedData.filter(s => s.wordsHand && s.words && s.words.length).length;
+        const already = syncedData.filter(s => s.words && s.words.length).length - handN;
         if (already) {
-            const ok = await showConfirmModal(`${already} line${already === 1 ? ' already has' : 's already have'} word times. They will be replaced (you can undo right after). Line times are not changed.`, { title: 'Replace word times?', confirmText: 'Add Word Timings' });
+            const ok = await showConfirmModal(`${already} line${already === 1 ? ' already has' : 's already have'} word times. They will be replaced (you can undo right after). Line times are not changed.${keptNote(handN, true)}`, { title: 'Replace word times?', confirmText: 'Add Word Timings' });
             if (!ok) return;
         }
         if (!(await ensureAlignReady())) return;
@@ -7031,7 +7040,7 @@
         let filled = 0;
         syncedData.forEach(s => {
             const r = byIndex.get(s.index);
-            if (!r || !r.words || !r.words.length) return;
+            if (!r || !r.words || !r.words.length || (s.wordsHand && s.words && s.words.length)) return;
             s.words = r.words;
             filled++;
             delete s.wordsSource;
@@ -7047,7 +7056,7 @@
         const engine = res.aligner === 'qwen3' ? 'Qwen3 aligner' : 'Whisper';
         const engineNote = settings.wordAligner !== 'whisper' && res.aligner !== 'qwen3' ? ' (the Qwen3 aligner is not in this build, so Whisper was used)' : '';
         const sylNote = res.syllableWords ? `, syllables in ${res.syllableWords} word${res.syllableWords === 1 ? '' : 's'}` : '';
-        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${sylNote}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.`, 'success', 12000, {
+        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${sylNote}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.${keptNote(handN)}`, 'success', 12000, {
             label: 'Undo',
             onClick: () => {
                 if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }
@@ -7162,7 +7171,7 @@
         if (res.words) wordsNote = `, words in ${out.worded}${res.words.syllableWords ? ` (syllables in ${res.words.syllableWords} word${res.words.syllableWords === 1 ? '' : 's'})` : ''}`;
         else if (res.wordsError) wordsNote = ` — word timing failed (${res.wordsError}); run Word timing to try again`;
         else wordsNote = `, words in ${out.worded} with Whisper${settings.wordAligner !== 'whisper' ? ' (the Qwen3 aligner is not in this build)' : ''}`;
-        showToast(`Timed ${out.stamped} of ${total} lines${wordsNote}${out.flagged ? ` — ${out.flagged} flagged to double-check` : ''}${deviceNote(res)}.`, res.wordsError ? 'warning' : 'success', 14000, {
+        showToast(`Timed ${out.stamped} of ${total} lines${wordsNote}${out.flagged ? ` — ${out.flagged} flagged to double-check` : ''}${deviceNote(res)}.${keptNote(out.kept)}`, res.wordsError ? 'warning' : 'success', 14000, {
             label: 'Undo',
             onClick: () => { restoreAlignSnapshot(out.snapshot); showToast('Previous stamps restored.', 'success'); }
         });
