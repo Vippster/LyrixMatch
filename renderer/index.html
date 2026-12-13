@@ -3914,20 +3914,25 @@
     // A stamp may carry `words: [{w, t, e}]` — each word's start/end in seconds *relative to the
     // line's own time*, so nudging or shifting the line moves its words with it.
     const lrcAngle = (t) => formatLrcTime(t).replace('[', '<').replace(']', '>');
+    // Syllables get a tag each inside their word with no space between them (<00:01.00>fee<00:01.30>ling);
+    // spaces still separate words, so players without syllable support still see whole words.
     function enhancedLineText(stamp, offset) {
-        const base = stamp.time + offset;
-        const parts = stamp.words.map(w => `${lrcAngle(Math.max(0, base + w.t))}${w.w}`);
+        const base = stamp.time + offset, tag = (t) => lrcAngle(Math.max(0, base + t));
+        const parts = stamp.words.map((w, n) => (w.parts && w.parts.length > 1 && w.parts.map(p => p.x).join('') === w.w
+            ? w.parts.map(p => `${tag(p.t)}${p.x}`).join('')
+            : `${tag(w.t)}${w.w}`) + (stamp.words[n + 1] && stamp.words[n + 1].t - w.e > 0.005 ? tag(w.e) : ''));   // end tag before a pause
         const lastEnd = stamp.words[stamp.words.length - 1].e;
         return parts.join(' ') + ` ${lrcAngle(Math.max(0, base + lastEnd))}`;
     }
     // Reads inline <mm:ss.xx> tags out of one LRC line's text. Returns { text, words|null }.
+    // A tag straight after text with no space starts another syllable of the same word.
     function parseEnhancedWordTags(raw, lineTime) {
         const re = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
         if (!re.test(raw)) return { text: raw.trim(), words: null };
         re.lastIndex = 0;
         const marks = []; let m;
         while ((m = re.exec(raw))) marks.push({ at: m.index, end: re.lastIndex, t: parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + (m[3] ? parseFloat('0.' + m[3]) : 0) });
-        const text = raw.replace(re, ' ').replace(/\s+/g, ' ').trim();
+        const text = raw.replace(re, '').replace(/\s+/g, ' ').trim();
         const words = [];
         marks.forEach((mk, x) => {
             const next = marks[x + 1];
@@ -3935,7 +3940,13 @@
             if (!seg) return;
             const rel = Math.max(0, Math.round((mk.t - lineTime) * 100) / 100);
             const relEnd = next ? Math.max(rel, Math.round((next.t - lineTime) * 100) / 100) : rel + 0.3;
-            words.push({ w: seg, t: rel, e: relEnd });
+            const w = words[words.length - 1];
+            if (w && mk.at > 0 && !/[\s>]/.test(raw[mk.at - 1]) && !/^\s/.test(raw.slice(mk.end))) {
+                if (!w.parts) w.parts = [{ x: w.w, t: w.t, e: w.e }];
+                w.parts[w.parts.length - 1].e = rel;
+                w.parts.push({ x: seg, t: rel, e: relEnd });
+                w.w += seg; w.e = relEnd; w.syl = w.parts.map(p => ({ ...p }));
+            } else words.push({ w: seg, t: rel, e: relEnd });
         });
         return { text, words: words.length ? words : null };
     }
