@@ -574,6 +574,7 @@
         .wv-syl-edit { flex: 1; min-width: 120px; max-width: 260px; margin: 0 8px; padding: 3px 8px; font-size: 0.85em; background: #0b0b10; color: #fff; border: 1px solid var(--accent-color); border-radius: 6px; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
         .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
+        .wv-help { font-size: 0.74em; color: #71717a; margin: 4px 2px 0; line-height: 1.4; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
         .wv-chip {
             display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 7px; background: #0b0b10; border: 1px solid var(--border-color);
@@ -1802,6 +1803,9 @@
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
                             <button class="btn-secondary" id="wv-play-word" title="Play only the selected word, or the two syllables around a selected divider (W)">▶ Word</button>
+                            <button class="btn-secondary" id="wv-shorter" title="Make the selected word shorter: its end moves earlier by 0.05 s (Shift: 0.5 s, Alt: 0.01 s)">− Shorter</button>
+                            <button class="btn-secondary" id="wv-longer" title="Make the selected word longer: its end moves later by 0.05 s (Shift: 0.5 s, Alt: 0.01 s). The next word is trimmed if they would overlap">+ Longer</button>
+                            <button class="btn-secondary" id="wv-syllables" title="Split the selected word into syllables, or merge them (E, or double-click the word)">✂ Syllables</button>
                             <button class="btn-secondary" id="wv-loop" title="Repeat this line while you edit it (L)">⟲ Loop</button>
                             <button class="btn-secondary" id="wv-undo" title="Undo the last word edit (Ctrl+Z)" disabled>↶ Undo</button>
                             <button class="btn-secondary" id="wv-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
@@ -1816,6 +1820,7 @@
                     </div>
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
+                    <div class="wv-help">Click a word to select it. Drag its left or right edge (or use − Shorter / + Longer) to change how long it lasts; pushing into the next word shortens that one. Drag a divider inside a word to move a syllable. Double-click a word (or ✂ Syllables) to split it into syllables.</div>
                     <div class="wv-chips" id="wv-chips"></div>
                     <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo word edits</div>
                 </div>
@@ -5161,7 +5166,8 @@
     }
     // ── Word Editor: drag and nudge word times ──
     // A selection is one word (kind 'move'), its start or end edge, or the divider before syllable j.
-    // Times stay relative to the line, inside the neighbouring words, at least WV_MIN long.
+    // Times stay relative to the line and at least WV_MIN long. A moved word stops at its neighbours;
+    // a dragged start or end edge pushes into the neighbour instead, shortening it (down to WV_MIN).
     const WV_MIN = 0.05, wvR = (x) => Math.round(x * 100) / 100;
     const wvParts = (w) => (w.parts && w.parts.length > 1 ? w.parts : null);
     const wvFocusStamp = () => syncedData.find(s => s.index === wvFocus && s.words && s.words.length) || null;
@@ -5171,15 +5177,20 @@
     function wvApply(st, sel, value, span) {
         const ws = st.words, w = ws[sel.n], prev = ws[sel.n - 1], next = ws[sel.n + 1], P = wvParts(w);
         const lo = prev ? Math.min(prev.e, w.t) : Math.min(0, w.t), hi = next ? Math.max(next.t, w.e) : Math.max(span, w.e);
+        const pP = prev && wvParts(prev), nP = next && wvParts(next);
+        const loEdge = prev ? Math.min((pP ? pP[pP.length - 1].t : prev.t) + WV_MIN, w.t) : lo;
+        const hiEdge = next ? Math.max((nP ? nP[0].e : next.e) - WV_MIN, w.e) : hi;
         if (sel.kind === 'move') {
             const d = wvR(Math.min(Math.max(value - w.t, lo - w.t), hi - w.e));
             w.t = wvR(w.t + d); w.e = wvR(w.e + d);
             if (P) P.forEach(p => { p.t = wvR(p.t + d); p.e = wvR(p.e + d); });
         } else if (sel.kind === 'start') {
             // a limit never moves the time the other way (a zero-length syllable from the aligner just blocks the move)
-            w.t = wvR(Math.min(Math.max(value, lo), Math.max(w.t, (P ? P[0].e : w.e) - WV_MIN))); if (P) P[0].t = w.t;
+            w.t = wvR(Math.min(Math.max(value, loEdge), Math.max(w.t, (P ? P[0].e : w.e) - WV_MIN))); if (P) P[0].t = w.t;
+            if (prev && prev.e > w.t) { prev.e = w.t; if (pP) { pP[pP.length - 1].e = w.t; prev.syl = pP.map(p => ({ ...p })); } }
         } else if (sel.kind === 'end') {
-            w.e = wvR(Math.max(Math.min(value, hi), Math.min(w.e, (P ? P[P.length - 1].t : w.t) + WV_MIN))); if (P) P[P.length - 1].e = w.e;
+            w.e = wvR(Math.max(Math.min(value, hiEdge), Math.min(w.e, (P ? P[P.length - 1].t : w.t) + WV_MIN))); if (P) P[P.length - 1].e = w.e;
+            if (next && next.t < w.e) { next.t = w.e; if (nP) { nP[0].t = w.e; next.syl = nP.map(p => ({ ...p })); } }
         } else {
             const cur = P[sel.j].t, v = wvR(Math.min(Math.max(value, Math.min(cur, P[sel.j - 1].t + WV_MIN)), Math.max(cur, P[sel.j].e - WV_MIN)));
             P[sel.j - 1].e = v; P[sel.j].t = v;
@@ -5433,6 +5444,21 @@
         }
     }
     document.getElementById('wv-play-word').addEventListener('click', wvPlayWord);
+    // Longer / shorter: moves the selected word's end, whatever part of the word is selected.
+    function wvStretch(sign, e) {
+        const st = wvFocusStamp();
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then make it longer or shorter.', 'info', 4000); return; }
+        const sel = { idx: st.index, n: wvSel.n, kind: 'end' };
+        wvRecord(st, `stretch ${st.index} ${sel.n}`);
+        wvApply(st, sel, st.words[sel.n].e + sign * (e.altKey ? 0.01 : e.shiftKey ? 0.5 : 0.05), wvSpan);
+        wvSettle(st);
+        wvPinnedUntil = performance.now() + 900;
+        saveCurrentTrackProgress();
+        renderWordView();
+    }
+    document.getElementById('wv-shorter').addEventListener('click', (e) => wvStretch(-1, e));
+    document.getElementById('wv-longer').addEventListener('click', (e) => wvStretch(1, e));
+    document.getElementById('wv-syllables').addEventListener('click', () => wvEditSyllables());
     document.getElementById('wv-loop').addEventListener('click', toggleLoop);
     document.getElementById('le-loop').addEventListener('click', toggleLoop);
     wvEls.btn.addEventListener('click', () => setWordViewActive(!wordViewActive));
