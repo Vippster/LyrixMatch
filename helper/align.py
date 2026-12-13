@@ -795,6 +795,8 @@ def watch_parent(pid):
 
 
 def main():
+    # The app reads our JSON as UTF-8; piped stdout on Windows defaults to the ANSI code page.
+    sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser()
     ap.add_argument('--audio')
     ap.add_argument('--lyrics', required=False, help='text file, one lyric line per line (blank lines kept)')

@@ -53,6 +53,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result['wordsHeard'], 4)
         self.assertEqual(result['heardPreview'], 'Hello world Goodbye moon')
 
+    def test_output_is_utf8(self):
+        with open(self.words, 'w', encoding='utf-8') as f:
+            json.dump([{'word': ' Café', 'start': 1.0, 'end': 1.5}, {'word': ' don’t', 'start': 1.6, 'end': 2.0}], f)
+        code, msgs = run('--lyrics', self.lyrics, '--words-json', self.words)
+        self.assertEqual(code, 0)
+        self.assertEqual(msgs[-1]['heardPreview'], 'Café don’t')
+
     def test_progress_comes_before_the_result(self):
         _, msgs = run('--lyrics', self.lyrics, '--words-json', self.words)
         self.assertEqual(msgs[0], {'type': 'progress', 'stage': 'matching', 'percent': 99})
