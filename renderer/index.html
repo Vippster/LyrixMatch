@@ -571,6 +571,7 @@
         .wv-block.sel-start { box-shadow: inset 3px 0 0 #fff; }
         .wv-block.sel-end { box-shadow: inset -3px 0 0 #fff; }
         .wv-lane { touch-action: none; user-select: none; }
+        .wv-syl-edit { flex: 1; min-width: 120px; max-width: 260px; margin: 0 8px; padding: 3px 8px; font-size: 0.85em; background: #0b0b10; color: #fff; border: 1px solid var(--accent-color); border-radius: 6px; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
         .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
@@ -1792,6 +1793,7 @@
                 <div class="word-view hidden" id="word-view" tabindex="-1">
                     <div class="wv-top">
                         <span class="wv-summary" id="wv-summary"></span>
+                        <input class="wv-syl-edit hidden" id="wv-syl-edit" spellcheck="false" autocomplete="off" title="Put | between syllables to split the word, remove a | to merge. Enter to apply, Esc to cancel">
                         <span class="wv-nav">
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
@@ -1807,7 +1809,7 @@
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
                     <div class="wv-chips" id="wv-chips"></div>
-                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line</div>
+                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line</div>
                 </div>
                 <div id="lyric-line-context-menu" class="lyric-line-context-menu hidden">
                     <button data-line-action="dup-above">⧉ Duplicate Line Above</button>
@@ -5333,6 +5335,57 @@
         saveCurrentTrackProgress();
         renderWordView();
     }
+    // C5 split / merge syllables: the word is typed with | between syllables ("fee|ling").
+    // Boundaries that stay keep their times; a new one goes inside its old syllable in proportion to the letters.
+    function wvSetSyllables(w, text) {
+        const xs = text.split('|').map(x => x.trim());
+        if (xs.some(x => !x) || xs.join('') !== w.w) return false;
+        let old = wvParts(w) || [];
+        if (old.map(p => p.x).join('') !== w.w) old = [{ x: w.w, t: w.t, e: w.e }];
+        const at = (c) => {   // time at letter c of the word
+            let s = 0;
+            for (const p of old) {
+                if (c <= s + p.x.length || p === old[old.length - 1]) return p.t + ((c - s) / Math.max(1, p.x.length)) * (p.e - p.t);
+                s += p.x.length;
+            }
+        };
+        if (xs.length < 2) { delete w.parts; delete w.syl; return true; }
+        let c = 0;
+        w.parts = xs.map(x => { const p = { x, t: wvR(at(c)), e: wvR(at(c + x.length)) }; c += x.length; return p; });
+        w.parts[0].t = w.t; w.parts[w.parts.length - 1].e = w.e;
+        w.syl = w.parts.map(p => ({ ...p }));
+        return true;
+    }
+    const wvSylEdit = document.getElementById('wv-syl-edit');
+    function wvEditSyllables() {
+        const st = wvFocusStamp();
+        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then press Enter to split or merge its syllables.', 'info', 4000); return; }
+        const w = st.words[wvSel.n];
+        wvSylEdit.dataset.idx = st.index; wvSylEdit.dataset.n = wvSel.n;
+        wvSylEdit.value = (wvParts(w) || [{ x: w.w }]).map(p => p.x).join('|');
+        wvSylEdit.classList.remove('hidden');
+        wvPinnedUntil = Infinity;
+        wvSylEdit.focus(); wvSylEdit.select();
+    }
+    function wvCloseSylEdit(apply) {
+        if (wvSylEdit.classList.contains('hidden')) return;
+        wvSylEdit.classList.add('hidden');
+        wvPinnedUntil = performance.now() + 900;
+        const st = syncedData.find(s => s.index === +wvSylEdit.dataset.idx), w = st && st.words && st.words[+wvSylEdit.dataset.n];
+        if (apply && w) {
+            if (wvSetSyllables(w, wvSylEdit.value)) saveCurrentTrackProgress();
+            else showToast(`Only add or remove | between the letters of "${w.w}". To change the word itself, edit the lyrics.`, 'warning', 5000);
+        }
+        wvEls.view.focus({ preventScroll: true });
+        renderWordView();
+    }
+    wvSylEdit.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); wvCloseSylEdit(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wvCloseSylEdit(false); }
+    });
+    wvSylEdit.addEventListener('blur', () => wvCloseSylEdit(false));
+    wvEls.lane.addEventListener('dblclick', (e) => { if (wvHit(e)) wvEditSyllables(); });
+
     window.addEventListener('keyup', (e) => { if (e.code === 'KeyF' && wvHold) { e.preventDefault(); wvHoldUp(); } }, true);
     window.addEventListener('blur', () => { if (wvHold) wvHoldUp(); });
 
@@ -5386,6 +5439,7 @@
         else if (e.code === 'ArrowLeft') wvNudge(-1, e);
         else if (e.code === 'ArrowRight') wvNudge(1, e);
         else if (e.code === 'KeyF') { if (!e.repeat && !wvHold) wvHoldDown(); }
+        else if (e.code === 'Enter' || e.code === 'NumpadEnter') wvEditSyllables();
         else if (e.code === 'Escape' && wvSel) { wvSel = null; renderWordView(); }
         else return;
         e.preventDefault(); e.stopImmediatePropagation();
