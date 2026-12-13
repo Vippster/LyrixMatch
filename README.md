@@ -7,7 +7,7 @@ Optional AI add-ons do the first pass for you, entirely on your own computer.
 ## Install
 
 1. Download `LyrixMatch-Setup-x.y.z.exe` from the [latest release](https://github.com/Vippster/LyrixMatch/releases/latest)
-   (about 90 MB) and run it.
+   (about 80 MB) and run it.
 2. The installer asks whether you want the AI add-ons. They download the first time the app opens.
 
 **"Windows protected your PC"?** The installer is not code-signed (signing certificates cost money

@@ -1,10 +1,13 @@
 ; Installer page: offer the optional AI add-ons. The installer itself stays small; it only records
 ; the choice in %LOCALAPPDATA%\LyrixMatch\addons\setup-choice.json, and the app downloads, checks and
 ; installs the add-ons when it first opens (the same code as Settings > AI add-ons).
+!include MUI2.nsh ; for MUI_HEADER_TEXT (this file is read before electron-builder includes it)
 !include nsDialogs.nsh
 !include LogicLib.nsh
 !include "${BUILD_RESOURCES_DIR}\addon-sizes.nsh" ; download sizes, written by helper\release.py
 
+; The uninstaller is compiled from this file too, without the page: keep its parts out of that pass.
+!ifndef BUILD_UNINSTALLER
 Var aiPack     ; word | line | none (empty when the page was not shown, e.g. a silent update)
 Var aiVariant  ; nvidia | cpu
 Var aiWord
@@ -40,12 +43,13 @@ Function aiPageShow
   ${NSD_CreateLabel} 0 118u 100% 20u "Download: line timing ${AI_LINE_CPU} (any PC) or ${AI_LINE_NVIDIA} (NVIDIA); word timing adds ${AI_WORD}."
   Pop $0
 
+  ; "Not now" unless this page was already answered (Back, then Next): the AI is a big download.
   ${If} $aiPack == "line"
     ${NSD_Check} $aiLine
-  ${ElseIf} $aiPack == "none"
-    ${NSD_Check} $aiNone
-  ${Else}
+  ${ElseIf} $aiPack == "word"
     ${NSD_Check} $aiWord
+  ${Else}
+    ${NSD_Check} $aiNone
   ${EndIf}
   ; NVIDIA's driver puts nvapi.dll in the 32-bit system folder, which is what this installer sees.
   ${If} $aiVariant == "cpu"
@@ -76,6 +80,8 @@ Function aiPageLeave
     StrCpy $aiVariant "nvidia"
   ${EndIf}
 FunctionEnd
+
+!endif
 
 !macro customInstall
   ${If} $aiPack == "line"
