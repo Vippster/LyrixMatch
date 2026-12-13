@@ -1799,6 +1799,8 @@
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
                             <button class="btn-secondary" id="wv-play-word" title="Play only the selected word, or the two syllables around a selected divider (W)">▶ Word</button>
                             <button class="btn-secondary" id="wv-loop" title="Repeat this line while you edit it (L)">⟲ Loop</button>
+                            <button class="btn-secondary" id="wv-undo" title="Undo the last word edit (Ctrl+Z)" disabled>↶ Undo</button>
+                            <button class="btn-secondary" id="wv-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
                         </span>
                     </div>
@@ -1811,7 +1813,7 @@
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
                     <div class="wv-chips" id="wv-chips"></div>
-                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line</div>
+                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo word edits</div>
                 </div>
                 <div id="lyric-line-context-menu" class="lyric-line-context-menu hidden">
                     <button data-line-action="dup-above">⧉ Duplicate Line Above</button>
@@ -5247,7 +5249,7 @@
     wvEls.lane.addEventListener('pointermove', (e) => {
         if (wvDrag) {
             const st = wvFocusStamp(); if (!st) return;
-            if (Math.abs(e.clientX - wvDrag.x0) > 3) wvDrag.moved = true;
+            if (!wvDrag.moved && Math.abs(e.clientX - wvDrag.x0) > 3) { wvDrag.moved = true; wvRecord(st); }
             if (!wvDrag.moved) return;
             const pxPerSec = wvDrag.width / wvDrag.span;
             let v = wvDrag.v0 + (e.clientX - wvDrag.x0) / pxPerSec;
@@ -5276,7 +5278,7 @@
         if (!wvDrag) return;
         const d = wvDrag; wvDrag = null;
         const st = wvFocusStamp();
-        if (d.moved) saveCurrentTrackProgress();
+        if (d.moved) { if (st) wvSettle(st); saveCurrentTrackProgress(); }
         else if (st) { const w = st.words[d.sel.n]; wvSeek(st.time + wvOffset() + (d.sel.kind === 'end' ? w.t : wvValueOf(w, d.sel)), true); }
         renderWordView();
     };
@@ -5286,7 +5288,9 @@
     function wvNudge(sign, e) {
         const st = wvFocusStamp();
         if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast('Click a word in the timeline first, then nudge it with ← →.', 'info', 4000); return; }
+        wvRecord(st, `nudge ${st.index} ${wvSel.n} ${wvSel.kind} ${wvSel.j || ''}`);
         wvApply(st, wvSel, wvValueOf(st.words[wvSel.n], wvSel) + sign * (e.altKey ? 0.01 : 0.05), wvSpan);
+        wvSettle(st);
         wvPinnedUntil = performance.now() + 900;
         saveCurrentTrackProgress();
         renderWordView();
@@ -5325,6 +5329,7 @@
         if (!ws || !ws[h.n]) return;
         const w = ws[h.n], prev = ws[h.n - 1], next = ws[h.n + 1];
         const t = Math.max(0, h.t), e = Math.max(t + WV_MIN, (audioEl.currentTime || 0) - (st.time + wvOffset()));
+        wvRecord(st);
         wvRetime(w, t, e);
         if (prev && prev.e > w.t) wvRetime(prev, prev.t, Math.max(prev.t + WV_MIN, w.t));
         if (next && next.t < w.e) wvRetime(next, w.e, Math.max(w.e + WV_MIN, next.e));
@@ -5337,6 +5342,39 @@
         saveCurrentTrackProgress();
         renderWordView();
     }
+    // C7 word undo / redo: before each edit the line's words are copied; Undo and Redo swap them back.
+    // Entries hold the line's stamp itself, so after a track switch, a new AI run or a lyrics edit they are skipped.
+    const wvUndo = [], wvRedo = [];
+    const wvCopyWords = (st) => JSON.parse(JSON.stringify(st.words));
+    const wvUndoBtn = document.getElementById('wv-undo'), wvRedoBtn = document.getElementById('wv-redo');
+    function wvUpdateUndoBtns() { wvUndoBtn.disabled = !wvUndo.length; wvRedoBtn.disabled = !wvRedo.length; }
+    function wvRecord(st, key, before) {
+        const last = wvUndo[wvUndo.length - 1], now = performance.now();
+        if (key && last && last.key === key && last.st === st && now - last.at < 1500) { last.at = now; return; }   // a run of nudges is one step
+        wvUndo.push({ st, track: batchTracks[currentTrackIndex], words: before || wvCopyWords(st), key, at: now });
+        if (wvUndo.length > 200) wvUndo.shift();
+        wvRedo.length = 0; wvUpdateUndoBtns();
+    }
+    // Drops the last step again if the edit turned out to change nothing (e.g. blocked by a neighbour).
+    function wvSettle(st) {
+        const last = wvUndo[wvUndo.length - 1];
+        if (last && last.st === st && JSON.stringify(last.words) === JSON.stringify(st.words)) { wvUndo.pop(); wvUpdateUndoBtns(); }
+    }
+    function wvUndoRedo(from, to) {
+        while (from.length) {
+            const en = from.pop();
+            if (en.track !== batchTracks[currentTrackIndex] || !syncedData.includes(en.st)) continue;
+            to.push({ ...en, words: wvCopyWords(en.st), key: null });
+            en.st.words = en.words;
+            wvFocus = en.st.index; wvSel = null; wvPinnedUntil = performance.now() + 900;
+            saveCurrentTrackProgress();
+            break;
+        }
+        wvUpdateUndoBtns(); renderWordView();
+    }
+    wvUndoBtn.addEventListener('click', () => wvUndoRedo(wvUndo, wvRedo));
+    wvRedoBtn.addEventListener('click', () => wvUndoRedo(wvRedo, wvUndo));
+
     // C5 split / merge syllables: the word is typed with | between syllables ("fee|ling").
     // Boundaries that stay keep their times; a new one goes inside its old syllable in proportion to the letters.
     function wvSetSyllables(w, text) {
@@ -5375,7 +5413,8 @@
         wvPinnedUntil = performance.now() + 900;
         const st = syncedData.find(s => s.index === +wvSylEdit.dataset.idx), w = st && st.words && st.words[+wvSylEdit.dataset.n];
         if (apply && w) {
-            if (wvSetSyllables(w, wvSylEdit.value)) saveCurrentTrackProgress();
+            const before = wvCopyWords(st);
+            if (wvSetSyllables(w, wvSylEdit.value)) { wvRecord(st, null, before); saveCurrentTrackProgress(); }
             else showToast(`Only add or remove | between the letters of "${w.w}". To change the word itself, edit the lyrics.`, 'warning', 5000);
         }
         wvEls.view.focus({ preventScroll: true });
@@ -5458,10 +5497,17 @@
     document.getElementById('wv-replay').addEventListener('click', wvReplay);
     // Capture phase, like the Line Editor: while the Word Editor shows, these keys are its own wherever focus is.
     window.addEventListener('keydown', (e) => {
-        if (!wordViewActive || !isSyncingActive || capturingAction || e.ctrlKey || e.metaKey) return;
+        if (!wordViewActive || !isSyncingActive || capturingAction) return;
         const tag = document.activeElement && document.activeElement.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         if (document.querySelector('.master-modal-overlay:not(.hidden)')) return;
+        if (e.ctrlKey || e.metaKey) {
+            if (e.code === 'KeyZ' && !e.shiftKey) wvUndoRedo(wvUndo, wvRedo);
+            else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) wvUndoRedo(wvRedo, wvUndo);
+            else return;
+            e.preventDefault(); e.stopImmediatePropagation();
+            return;
+        }
         if (e.code === 'ArrowUp') wvMove(-1);
         else if (e.code === 'ArrowDown') wvMove(1);
         else if (e.code === 'KeyR') wvReplay();
