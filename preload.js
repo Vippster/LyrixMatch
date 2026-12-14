@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('lyrix', {
   },
 
   // In-app updates from the project's GitHub releases.
+  appVersion: () => ipcRenderer.invoke('app-version'),
   updateCheck: () => ipcRenderer.invoke('update-check'),
   updateDownload: () => ipcRenderer.invoke('update-download'),
   updateCancel: () => ipcRenderer.invoke('update-cancel'),

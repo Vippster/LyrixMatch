@@ -7,7 +7,7 @@ const path = require('path');
 
 const handlers = {};
 const electron = {
-  app: { isPackaged: false, getPath: () => os.tmpdir(), whenReady: () => new Promise(() => {}), on() {}, quit() {},
+  app: { isPackaged: false, getPath: () => os.tmpdir(), getVersion: () => require('../package.json').version, whenReady: () => new Promise(() => {}), on() {}, quit() {},
          requestSingleInstanceLock: () => true, getName: () => 'lyrixmatch-check', setAppUserModelId() {} },
   BrowserWindow: function () {}, dialog: {}, shell: {}, Menu: { buildFromTemplate: () => ({}), setApplicationMenu() {} },
   ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on() {} },
@@ -16,7 +16,7 @@ const load = Module._load;
 Module._load = function (request) { return request === 'electron' ? electron : load.apply(this, arguments); };
 require(path.join(__dirname, '..', 'main.js'));
 
-const SAFE = ['auto-align-status', 'get-app-config', 'get-window-settings', 'vocals-cache-info'];
+const SAFE = ['app-version', 'auto-align-status', 'get-app-config', 'get-window-settings', 'vocals-cache-info'];
 let failed = 0;
 (async () => {
   for (const name of ['auto-align-start', 'fill-words-start', 'dictate-start', ...SAFE]) {

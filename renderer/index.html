@@ -1288,6 +1288,7 @@
 
                 <div class="settings-section" data-section-content="general">
                     <div class="settings-field-label" id="settings-updates"><label for="setting-check-updates-now">Updates</label>
+                        <div id="setting-app-version" style="font-size:1.05em; color:#fff; font-weight:600; margin:2px 0 8px;"></div>
                         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                             <button class="btn-secondary btn-sm" id="setting-check-updates-now">Check for updates now</button>
                             <span class="settings-field-hint" id="setting-updates-status" style="margin:0;"></span>
@@ -7337,6 +7338,7 @@
     }
 
     if (!(isElectron && window.lyrix.updateCheck)) document.getElementById('settings-updates').classList.add('hidden');
+    if (isElectron && window.lyrix.appVersion) window.lyrix.appVersion().then(v => { document.getElementById('setting-app-version').textContent = `LyrixMatch ${v}`; }).catch(() => {});
 
     // First start after the installer: finish what its "AI add-ons" page asked for.
     if (isElectron && window.lyrix.addonsSetupChoice) window.lyrix.addonsSetupChoice().then(async (c) => {

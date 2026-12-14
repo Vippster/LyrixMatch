@@ -851,6 +851,7 @@ ipcMain.handle('update-download', async (event) => {
     return { ok: false, cancelled: updateAbort.signal.aborted, error: updateAbort.signal.aborted ? 'Cancelled.' : err.message };
   } finally { updateAbort = null; }
 });
+ipcMain.handle('app-version', () => app.getVersion());
 ipcMain.handle('update-cancel', () => { if (updateAbort) updateAbort.abort(); return true; });
 // Starts the downloaded setup and closes the app so the installer can replace it.
 ipcMain.handle('update-run', async () => {
