@@ -41,6 +41,17 @@ contextBridge.exposeInMainWorld('lyrix', {
     return () => ipcRenderer.removeListener('addons-progress', handler);
   },
 
+  // In-app updates from the project's GitHub releases.
+  updateCheck: () => ipcRenderer.invoke('update-check'),
+  updateDownload: () => ipcRenderer.invoke('update-download'),
+  updateCancel: () => ipcRenderer.invoke('update-cancel'),
+  updateRun: () => ipcRenderer.invoke('update-run'),
+  onUpdateProgress: (callback) => {
+    const handler = (_e, msg) => callback(msg);
+    ipcRenderer.on('update-progress', handler);
+    return () => ipcRenderer.removeListener('update-progress', handler);
+  },
+
   saveFileAs: (suggestedName, arrayBuffer) => ipcRenderer.invoke('save-file-as', suggestedName, arrayBuffer),
 
   // Recovers the absolute disk path of a File object handed to the renderer

@@ -802,6 +802,66 @@ ipcMain.handle('addons-install', async (event, packs, variant) => {
   }
 });
 
+// In-app updates: the newest release of this repository on GitHub. Only its setup.exe is downloaded,
+// only over https from this repository's release downloads, and it must match GitHub's SHA-256.
+const UPDATE_REPO = 'Vippster/LyrixMatch';
+let updateFound = null, updateAbort = null;
+const versionParts = (v) => (/^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(v || '').trim()) || []).slice(1).map(Number);
+function isNewer(a, b) {   // is version a newer than version b?
+  const x = versionParts(a), y = versionParts(b);
+  if (x.length !== 3 || y.length !== 3) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+// For testing a development copy only: pretend to be an older version, so the current release looks new.
+const runningVersion = () => (!app.isPackaged && process.env.LYRIX_PRETEND_VERSION) || app.getVersion();
+ipcMain.handle('update-check', async () => {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LyrixMatch-updater' }, signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { available: false, current: runningVersion(), error: `GitHub answered ${res.status}` };
+    const rel = await res.json(), tag = String(rel.tag_name || '');
+    if (rel.draft || rel.prerelease || !isNewer(tag, runningVersion())) return { available: false, current: runningVersion(), latest: tag.replace(/^v/, '') };
+    const asset = (rel.assets || []).find((a) => /^LyrixMatch-Setup-\d+\.\d+\.\d+\.exe$/.test(a.name));
+    const expected = asset && `https://github.com/${UPDATE_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(asset.name)}`;
+    const sha = asset && /^sha256:([0-9a-f]{64})$/.exec(asset.digest || '');
+    if (!asset || asset.browser_download_url !== expected || !sha || !(asset.size > 0)) return { available: false, current: runningVersion(), error: 'The new release has no usable setup file.' };
+    updateFound = { version: tag.replace(/^v/, ''), name: asset.name, url: expected, size: asset.size, sha256: sha[1] };
+    return { available: true, current: runningVersion(), version: updateFound.version, size: asset.size, notes: String(rel.body || '').slice(0, 4000), page: rel.html_url };
+  } catch (err) {
+    return { available: false, current: runningVersion(), error: err.name === 'TimeoutError' ? 'GitHub did not answer in time' : 'No connection to GitHub' };
+  }
+});
+// Downloads the setup file found by update-check (resuming if stopped) and checks it; returns its path.
+ipcMain.handle('update-download', async (event) => {
+  if (!updateFound) return { ok: false, error: 'Check for updates first.' };
+  if (updateAbort) return { ok: false, error: 'Already downloading.' };
+  const dir = path.join(os.tmpdir(), 'LyrixMatch-update'), target = path.join(dir, updateFound.name);
+  updateAbort = new AbortController();
+  let got = 0;
+  try {
+    await fs.mkdir(dir, { recursive: true });
+    await downloadChecked(updateFound, target, updateAbort.signal, (n) => {
+      got += n;
+      if (!event.sender.isDestroyed()) event.sender.send('update-progress', { got, total: updateFound.size });
+    });
+    return { ok: true, file: target };
+  } catch (err) {
+    return { ok: false, cancelled: updateAbort.signal.aborted, error: updateAbort.signal.aborted ? 'Cancelled.' : err.message };
+  } finally { updateAbort = null; }
+});
+ipcMain.handle('update-cancel', () => { if (updateAbort) updateAbort.abort(); return true; });
+// Starts the downloaded setup and closes the app so the installer can replace it.
+ipcMain.handle('update-run', async () => {
+  const file = updateFound && path.join(os.tmpdir(), 'LyrixMatch-update', updateFound.name);
+  if (!file || !fsSync.existsSync(file) || (await sha256File(file)) !== updateFound.sha256) return { ok: false, error: 'Download the update first.' };
+  if (!app.isPackaged && process.env.LYRIX_PRETEND_VERSION) return { ok: false, error: `Test copy: the installer was not started (${file}).` };
+  spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 300);
+  return { ok: true };
+});
+
 // The installer's add-ons page leaves its choice here; the app acts on it once, at first start.
 ipcMain.handle('addons-setup-choice', async () => {
   const file = path.join(addonsRoot(), 'setup-choice.json');
