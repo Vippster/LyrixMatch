@@ -574,7 +574,6 @@
         .wv-zoombar { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 0.85em; }
         .wv-zoombar .btn-sm { min-width: 30px; }
         .wv-zoom-label { color: rgba(255,255,255,0.55); margin-left: 4px; }
-        .wv-zoom-hint { color: #71717a; font-size: 0.85em; margin-left: auto; }
         .wv-lane.hidden { display: none; }
         .wv-block {
             position: absolute; height: 24px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
@@ -605,7 +604,16 @@
         .wv-scale { position: relative; height: 15px; font-size: 0.68em; color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; margin-top: 2px; overflow: hidden; }
         .wv-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
         .wv-scale span::before { content: ''; position: absolute; left: 50%; top: -3px; height: 3px; width: 1px; background: rgba(255,255,255,0.3); }
-        .wv-help { font-size: 0.74em; color: #71717a; margin: 4px 2px 0; line-height: 1.4; }
+        .word-view { position: relative; }
+        .wv-help-btn { margin-left: 6px; }
+        .wv-flyout {
+            position: absolute; top: 44px; right: 12px; z-index: 50; width: 380px; max-height: calc(100% - 56px); overflow: auto;
+            padding: 12px 16px; background: #16161d; border: 1px solid var(--border-color); border-radius: 10px;
+            box-shadow: 0 12px 32px rgba(0,0,0,0.55); font-size: 0.8em; color: #d4d4d8; line-height: 1.45;
+        }
+        .wv-flyout h4 { margin: 4px 0 6px; font-size: 0.95em; color: #fff; }
+        .wv-flyout ul { margin: 0 0 8px; padding-left: 18px; }
+        .wv-flyout li { margin: 3px 0; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
         .wv-chip {
             display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 7px; background: #0b0b10; border: 1px solid var(--border-color);
@@ -613,7 +621,6 @@
         }
         .wv-chip span { color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; font-size: 0.9em; }
         .wv-chip.now { border-color: var(--accent-color); color: #fff; }
-        .wv-hint { text-align: center; font-size: 0.7em; color: rgba(255,255,255,0.3); }
         .le-keys { position: absolute; bottom: 12px; left: 16px; right: 16px; text-align: center; font-size: 0.72em; color: rgba(255,255,255,0.35); line-height: 1.7; }
         .le-keys kbd { background: #17171c; border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 6px; color: #d4d4d8; font-family: inherit; font-size: 0.95em; }
         .export-select-arrow {
@@ -1840,7 +1847,21 @@
                             <button class="btn-secondary" id="wv-undo" title="Undo the last word edit (Ctrl+Z)" disabled>↶ Undo</button>
                             <button class="btn-secondary" id="wv-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
+                            <button class="btn-secondary wv-help-btn" id="wv-help-btn" title="Mouse actions and keyboard shortcuts" aria-expanded="false">? Help</button>
                         </span>
+                    </div>
+                    <div class="wv-flyout hidden" id="wv-help-flyout" role="dialog" aria-label="Word Editor help">
+                        <h4>Timeline</h4>
+                        <ul>
+                            <li><b>Top track</b>: lines. Drag one to move it; drag its left or right edge to stretch or squeeze it.</li>
+                            <li><b>Bottom track</b>: words. Click to hear one, drag to move it, drag an edge to make it shorter or longer.</li>
+                            <li>Words snap to their neighbours and the playhead; hold <kbd>Alt</kbd> while dragging to stop snapping. Nothing can overlap.</li>
+                            <li><b>Right-click</b> empty space to add a word there; right-click a word to add one after it or delete it.</li>
+                            <li><b>Double-click</b> a word to split it into syllables: click between letters. Drag a divider to move a syllable.</li>
+                            <li><kbd>Ctrl</kbd> + scroll to zoom, scroll to move along the song.</li>
+                        </ul>
+                        <h4>Keys</h4>
+                        <ul id="wv-help-keys"></ul>
                     </div>
                     <div class="wv-stage">
                         <div class="wv-ctx" id="wv-prev-line"></div>
@@ -1853,13 +1874,10 @@
                         <button class="btn-secondary btn-sm" id="wv-zoom-in" title="Zoom in (Ctrl + scroll)">+</button>
                         <button class="btn-secondary btn-sm" id="wv-zoom-fit" title="Fit the timeline to the current line">Fit line</button>
                         <span class="wv-zoom-label" id="wv-zoom-label"></span>
-                        <span class="wv-zoom-hint">Ctrl + scroll to zoom · scroll to move along the song</span>
                     </div>
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"></div>
-                    <div class="wv-help">Top track: lines; drag one to move the whole line, or grab its left or right edge to stretch or squeeze it (its words scale with it). Bottom track: words; drag a word to move it, or grab its left or right edge to make it shorter or longer (pushing into the next word shortens that one). Nothing can overlap. Drag a divider inside a word to move a syllable; double-click a word (or ✂ Syllables) to split it.</div>
                     <div class="wv-chips" id="wv-chips"></div>
-                    <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo word edits</div>
                 </div>
                 <div id="lyric-line-context-menu" class="lyric-line-context-menu hidden">
                     <button data-line-action="edit">✎ Edit Text</button>
@@ -6726,10 +6744,11 @@
         document.getElementById('le-keys').innerHTML =
             `${K('nudgeBack')} ${K('nudgeFwd')} move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s) &nbsp;·&nbsp; ${K('prevLine')} ${K('nextLine')} previous / next line &nbsp;·&nbsp; ${K('timeIt')} set it to the playhead &nbsp;·&nbsp; ${K('clear')} clear its time<br>` +
             `${K('edit')} edit its words &nbsp;·&nbsp; ${K('replay')} replay &nbsp;·&nbsp; ${K('loop')} loop &nbsp;·&nbsp; ${K('flag')} flag &nbsp;·&nbsp; ${K('playPause')} play / pause &nbsp;·&nbsp; ${K('seekBack')} ${K('seekFwd')} ∓5 s &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo`;
-        document.querySelector('#word-view .wv-hint').innerHTML =
-            `Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · ` +
-            `${K('timeIt')} hold while each word is sung · ${K('nudgeBack')} ${K('nudgeFwd')} nudge the selection (<kbd>Alt</kbd> finer, <kbd>Shift</kbd> bigger) · ${K('nextWord')} next word · ` +
-            `${K('edit')} or double-click: split / merge syllables · ${K('prevLine')} ${K('nextLine')} previous / next line · ${K('replay')} replay · ${K('playWord')} play the word · ${K('loop')} loop · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo`;
+        document.getElementById('wv-help-keys').innerHTML = [
+            `${K('timeIt')} hold while each word is sung`, `${K('nudgeBack')} ${K('nudgeFwd')} nudge the selection (<kbd>Alt</kbd> finer, <kbd>Shift</kbd> bigger)`,
+            `${K('nextWord')} next word`, `${K('edit')} split the word into syllables`, `${K('prevLine')} ${K('nextLine')} previous / next line`,
+            `${K('replay')} replay the line`, `${K('playWord')} play the word`, `${K('loop')} loop the line`, `<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo`,
+        ].map(x => `<li>${x}</li>`).join('');
         T('le-minus', `Move this line earlier (${keyName('nudgeBack')})`); T('le-plus', `Move this line later (${keyName('nudgeFwd')})`); T('le-loop', `Repeat this line (${keyName('loop')})`);
         T('wv-prev', `Previous timed line (${keyName('prevLine')})`); T('wv-next', `Next timed line (${keyName('nextLine')})`);
         T('wv-replay', `Play this line from its start (${keyName('replay')})`); T('wv-play-word', `Play only the selected word, or the two syllables around a selected divider (${keyName('playWord')})`);
@@ -6739,6 +6758,13 @@
     }
     refreshKeyHints();
     updateUndoRedoButtons();
+    {
+        const btn = document.getElementById('wv-help-btn'), fly = document.getElementById('wv-help-flyout');
+        const show = (on) => { fly.classList.toggle('hidden', !on); btn.setAttribute('aria-expanded', on); };
+        btn.addEventListener('click', () => show(fly.classList.contains('hidden')));
+        document.addEventListener('mousedown', (e) => { if (!fly.contains(e.target) && !btn.contains(e.target)) show(false); });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+    }
 
     // ── App settings ─────────────────────────────────────────────────────
     const SETTINGS_STORAGE_KEY = 'lyrixmatch_settings_v1';
