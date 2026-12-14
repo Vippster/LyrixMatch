@@ -1287,6 +1287,16 @@
             <div style="flex:1; overflow-y:auto; padding:20px 24px;">
 
                 <div class="settings-section" data-section-content="general">
+                    <div class="settings-field-label" id="settings-updates"><label for="setting-check-updates-now">Updates</label>
+                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                            <button class="btn-secondary btn-sm" id="setting-check-updates-now">Check for updates now</button>
+                            <span class="settings-field-hint" id="setting-updates-status" style="margin:0;"></span>
+                        </div>
+                        <label class="settings-checkbox-label" style="margin-top:6px;">
+                            <input type="checkbox" id="setting-check-updates" style="width:auto; margin:0;">
+                            Check for updates automatically when LyrixMatch starts (asks GitHub for the newest release; nothing is downloaded until you click Update)
+                        </label>
+                    </div>
                     <label class="settings-field-label">Projects folder <span style="color:#71717a;">(Electron only)</span>
                         <div style="display:flex; gap:8px;">
                             <input type="text" id="setting-projects-folder" readonly style="flex:1;">
@@ -6825,6 +6835,7 @@
         dictateTimed: true,            // dictation also stamps every line; off = plain lyrics to proofread before Auto-Align
         snapOnsets: true,              // Electron: move line starts to the nearest real vocal onset after aligning
         useGpu: true,                  // Electron: use an NVIDIA card when the build supports it
+        checkUpdatesOnStart: true,     // ask GitHub for a newer release a few seconds after start
         fixSuggestions: true,          // offer to apply a line fix to near-identical lines
         exportSectionLabels: false,    // keep [Chorus]-style labels in .lrc/.txt exports
         timingMode: 'line',            // 'line' = one time per line, 'word' = also a time for every word (Enhanced LRC)
@@ -6943,6 +6954,7 @@
         document.getElementById('setting-auto-align-start').checked = settings.autoAlignOnStart;
         document.getElementById('setting-use-vocal-cache').checked = settings.useVocalCache;
         document.getElementById('setting-use-gpu').checked = settings.useGpu;
+        document.getElementById('setting-check-updates').checked = settings.checkUpdatesOnStart !== false;
         document.getElementById('setting-snap-onsets').checked = settings.snapOnsets !== false;
         document.getElementById('setting-dictate-timed').checked = settings.dictateTimed !== false;
         document.getElementById('setting-fix-suggestions').checked = settings.fixSuggestions;
@@ -7050,6 +7062,7 @@
         settings.autoAlignOnStart      = document.getElementById('setting-auto-align-start').checked;
         settings.useVocalCache         = document.getElementById('setting-use-vocal-cache').checked;
         settings.useGpu                = document.getElementById('setting-use-gpu').checked;
+        settings.checkUpdatesOnStart   = document.getElementById('setting-check-updates').checked;
         settings.snapOnsets            = document.getElementById('setting-snap-onsets').checked;
         settings.dictateTimed          = document.getElementById('setting-dictate-timed').checked;
         settings.fixSuggestions        = document.getElementById('setting-fix-suggestions').checked;
@@ -7286,8 +7299,14 @@
     // Updates: a few seconds after start, ask GitHub for a newer release. With no internet nothing shows.
     const updateBtn = document.getElementById('update-btn');
     let updateInfo = null;
-    async function checkForUpdate() {
+    async function checkForUpdate(fromButton) {
+        const status = document.getElementById('setting-updates-status');
+        if (fromButton) status.textContent = 'Checking GitHub…';
         const u = await window.lyrix.updateCheck().catch(() => null);
+        if (fromButton) status.textContent = !u ? 'Could not check right now.'
+            : u.available ? `LyrixMatch ${u.version} is available (you have ${u.current}). Use the Update button at the bottom left.`
+            : u.error ? `Could not check: ${u.error}. You have ${u.current}.`
+            : `You're up to date (${u.current}).`;
         if (!u || !u.available) return;
         updateInfo = u;
         updateBtn.textContent = `⬆ Update to ${u.version}`; updateBtn.classList.remove('hidden');
@@ -7295,7 +7314,8 @@
         showToast(`LyrixMatch ${u.version} is available.`, 'info', 10000, { label: 'Update', onClick: () => updateBtn.click() });
     }
     if (isElectron && window.lyrix.updateCheck) {
-        setTimeout(checkForUpdate, 4000);
+        if (settings.checkUpdatesOnStart !== false) setTimeout(() => checkForUpdate(false), 4000);
+        document.getElementById('setting-check-updates-now').addEventListener('click', () => checkForUpdate(true));
         window.lyrix.onUpdateProgress(({ got, total }) => { updateBtn.textContent = `Downloading… ${Math.floor((got / total) * 100)}% (click to cancel)`; });
         updateBtn.addEventListener('click', async () => {
             if (!updateInfo) return;
@@ -7315,6 +7335,8 @@
             if (!run.ok) { updateBtn.textContent = `⬆ Update to ${updateInfo.version}`; showToast(run.error, 'error', 8000); }
         });
     }
+
+    if (!(isElectron && window.lyrix.updateCheck)) document.getElementById('settings-updates').classList.add('hidden');
 
     // First start after the installer: finish what its "AI add-ons" page asked for.
     if (isElectron && window.lyrix.addonsSetupChoice) window.lyrix.addonsSetupChoice().then(async (c) => {
