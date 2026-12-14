@@ -26,7 +26,7 @@ Add, switch or remove them at any time in **Settings › AI add-ons**.
 
 | Add-on | What it does | Download |
 | --- | --- | --- |
-| Line timing | Times every lyric line, writes lyrics from the singing, isolates vocals | ~1.0 GB (any PC) or ~3.2 GB (NVIDIA) |
+| Line timing | Times every lyric line, writes lyrics from the singing, isolates vocals | ~1.9 GB (any PC) or ~4.2 GB (NVIDIA) |
 | Word timing | Times every word and syllable (needs Line timing) | ~1.7 GB more |
 
 Each add-on uses an **AI runtime**, which you choose once:
@@ -34,15 +34,20 @@ Each add-on uses an **AI runtime**, which you choose once:
 - **NVIDIA graphics card**: much faster (a song takes well under a minute). Needs a recent NVIDIA driver.
 - **Any PC**: runs on the processor; expect a few minutes per song.
 
-Where the files come from: the runtimes and the Whisper speech model are on this project's
-releases; Demucs (vocal separation) comes from Meta's own server; Qwen3-ForcedAligner (words) comes
-from Hugging Face. Every file is checked against its SHA-256 before it is used. Downloads can be
+Where the files come from: everything comes from its maker except one small zip of our own.
+- **AI runtime**: our helper (about 240 MB, on this project's releases) plus PyTorch, which the app
+  downloads from PyTorch's own server (download.pytorch.org). The NVIDIA version of PyTorch carries
+  NVIDIA's CUDA libraries; they come straight from there, never from this project.
+- **Whisper** (speech): Hugging Face, the conversion faster-whisper itself uses.
+- **Demucs** (vocal separation): Meta's own server.
+- **Qwen3-ForcedAligner** (words): Hugging Face.
+
+Every file is checked against its SHA-256 before it is used. Downloads can be
 cancelled and resumed. Add-ons install per user in `%LOCALAPPDATA%\LyrixMatch\addons` and survive
 app updates.
 
-**Offline PC?** Download the files listed in `addons.json` on another computer (the release's
-runtime and Whisper zips; the Demucs and Qwen3 files from the links in `addons.json`), copy them
-over, and use **Settings › AI add-ons › Install from file…**, then **Install**.
+**Offline PC?** Download the files listed in `addons.json` on another computer (every `url`
+in it: the runtime zip, the PyTorch wheel and the model files), copy them over, and use **Settings › AI add-ons › Install from file…**, then **Install**.
 
 ## Building from source
 
@@ -92,5 +97,5 @@ py -3.12 build_helper.py --fetch-aligner --no-build   # the Qwen3 word aligner, 
 ## Licence
 
 MIT (see `LICENSE`). The add-ons and bundled libraries keep their own licences; see
-`THIRD_PARTY_NOTICES.md`. In particular, NVIDIA's libraries in the NVIDIA runtime are under
-NVIDIA's licence, not MIT.
+`THIRD_PARTY_NOTICES.md`. In particular, NVIDIA's libraries, which the NVIDIA runtime downloads
+from PyTorch, are under NVIDIA's licence, not MIT.

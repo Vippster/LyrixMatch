@@ -662,6 +662,7 @@ function addonsInstalled() {
 // Every file the part needs, as { name in downloads, file entry }.
 function partFiles(key, part) {
   return [...(part.zip || []).map((f, i) => ({ name: `${key}.zip.${String(i + 1).padStart(3, '0')}`, f })),
+    ...(part.wheels || []).map((f, i) => ({ name: `${key}--wheel-${i + 1}.whl`, f, wheel: true })),
     ...(part.files || []).map((f) => ({ name: `${key}--${f.path.replace(/[\\/]/g, '--')}`, f }))];
 }
 
@@ -735,7 +736,18 @@ async function installPart(key, part, signal, progress) {
     await runTar(['-xf', zip, '-C', staging]);
     if (zip !== zips[0]) await fs.rm(zip, { force: true });
   }
-  for (const { name, f } of files.filter((x) => !x.name.includes('.zip.'))) {
+  // A wheel is a zip from the library's own server (PyTorch): only one folder of it is taken.
+  for (const { name, f } of files.filter((x) => x.wheel)) {
+    const tmp = path.join(staging, '.wheel');
+    await fs.mkdir(tmp, { recursive: true });
+    await runTar(['-xf', path.join(dl, name), '-C', tmp, f.from + (f.pattern || '*')]);
+    const to = path.join(staging, f.to);
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await withRetry(() => fs.rename(path.join(tmp, f.from), to));
+    for (const skip of f.skip || []) await fs.rm(path.join(to, skip), { force: true });
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+  for (const { name, f } of files.filter((x) => !x.name.includes('.zip.') && !x.wheel)) {
     const to = path.join(staging, f.path);
     await fs.mkdir(path.dirname(to), { recursive: true });
     await withRetry(() => fs.copyFile(path.join(dl, name), to));

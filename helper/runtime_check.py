@@ -99,10 +99,11 @@ def main():
     ap.add_argument('--device', choices=['auto', 'cpu', 'cuda'], default='auto')
     ap.add_argument('--ref', help='OUT_DIR of a reference run to compare with')
     ap.add_argument('--vocals-cache', required=True, help='vocal cache folder shared by every build being compared')
+    ap.add_argument('--whisper-dir', default=os.path.join(MODEL, 'whisper-turbo'), help='Whisper model to test (default: helper/model/whisper-turbo)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     fresh = tempfile.mkdtemp(prefix='lyrix-check-')
-    base = ['--audio', a.song, '--model-dir', os.path.join(MODEL, 'whisper-turbo'), '--device', a.device]
+    base = ['--audio', a.song, '--model-dir', a.whisper_dir, '--device', a.device]
     common = [*base, '--separate', '--cache-dir', a.vocals_cache, '--snap-onsets']
     timings, results = {}, {}
     results['isolate'], timings['isolate'] = run_job(a.exe, ['--isolate', *base, '--cache-dir', fresh])

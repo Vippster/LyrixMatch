@@ -27,8 +27,24 @@
    "zip": [
     {
      "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-cpu.zip",
-     "size": 333341660,
-     "sha256": "6f3bce39bd489035a6a6f3349cc40bbca5fa81d08bb746cb4a9345732037b6eb"
+     "size": 241603636,
+     "sha256": "a65dd3bacccd43a4addead9ed3d63935464ff37eb14c84249e29b166c6ac2825"
+    }
+   ],
+   "wheels": [
+    {
+     "url": "https://download.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-win_amd64.whl",
+     "size": 123996008,
+     "sha256": "c52adc3bd526ff7fc5bdcc58fc4a76e6214d09951b646ffe5256ebd7ba60cef1",
+     "from": "torch/lib/",
+     "pattern": "*.dll",
+     "to": "lyrix-align/_internal/torch/lib",
+     "skip": [
+      "cusolverMg64_11.dll",
+      "curand64_10.dll",
+      "nvrtc64_120_0.alt.dll",
+      "nvperf_host.dll"
+     ]
     }
    ]
   },
@@ -38,25 +54,61 @@
    "variant": "nvidia",
    "zip": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-nvidia.zip.001",
-     "size": 1992294400,
-     "sha256": "7a62696122b7426c5cbd7d6323b1c60c5f4d460d7f2296dd2a8daabfd25a8ed3"
-    },
+     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-nvidia.zip",
+     "size": 241605765,
+     "sha256": "4ecdb5b8beeb94ceb09b1d98e8faa78a1e6951729160c8ebb9d89ba967755a2b"
+    }
+   ],
+   "wheels": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-nvidia.zip.002",
-     "size": 688502688,
-     "sha256": "f81eaed848c443f9ad35e30cbe50536a76832fef81e6f592204c0c501ba4fc78"
+     "url": "https://download.pytorch.org/whl/cu126/torch-2.14.1%2Bcu126-cp312-cp312-win_amd64.whl",
+     "size": 2602768778,
+     "sha256": "97e3bc87ea74367518b740d912a7f5259c25a3c8115bf5916abee1d53ff115a4",
+     "from": "torch/lib/",
+     "pattern": "*.dll",
+     "to": "lyrix-align/_internal/torch/lib",
+     "skip": [
+      "cusolverMg64_11.dll",
+      "curand64_10.dll",
+      "nvrtc64_120_0.alt.dll",
+      "nvperf_host.dll"
+     ]
     }
    ]
   },
   "whisper-turbo": {
    "title": "Whisper large-v3-turbo (speech)",
    "dest": "models/whisper-turbo",
-   "zip": [
+   "files": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-model-whisper-turbo.zip",
-     "size": 682559257,
-     "sha256": "06428a63155fd385e0986ca11bad5e56283e38d2a79e16633ab955a9250fa786"
+     "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/config.json",
+     "size": 2263,
+     "sha256": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e",
+     "path": "config.json"
+    },
+    {
+     "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/model.bin",
+     "size": 1617884929,
+     "sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+     "path": "model.bin"
+    },
+    {
+     "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/preprocessor_config.json",
+     "size": 340,
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+     "path": "preprocessor_config.json"
+    },
+    {
+     "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/tokenizer.json",
+     "size": 2710337,
+     "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+     "path": "tokenizer.json"
+    },
+    {
+     "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/vocabulary.json",
+     "size": 1068114,
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
+     "path": "vocabulary.json"
     }
    ]
   },

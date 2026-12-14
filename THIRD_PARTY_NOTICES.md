@@ -36,9 +36,12 @@ The runtime is a PyInstaller bundle of Python and these libraries (exact version
 
 ### NVIDIA libraries (NVIDIA runtime only)
 
-The NVIDIA runtime contains NVIDIA CUDA runtime libraries (cuBLAS, cuBLASLt, cudart, cuFFT,
+This project does not host or ship these files: the app downloads them on your PC from PyTorch's
+own server (download.pytorch.org), inside PyTorch's official CUDA build.
+
+Once installed, the NVIDIA runtime contains NVIDIA CUDA runtime libraries (cuBLAS, cuBLASLt, cudart, cuFFT,
 cuSOLVER, cuSPARSE, NVRTC, nvJitLink, CUPTI) and cuDNN, as shipped inside PyTorch's CUDA build.
-They are NVIDIA's property, distributed unmodified as the runtime part of this application under
+They are NVIDIA's property, used unmodified as the runtime part of this application under
 the NVIDIA CUDA Toolkit End User License Agreement (https://docs.nvidia.com/cuda/eula/) and the
 NVIDIA cuDNN Software License Agreement. **They are not open source and are not covered by
 LyrixMatch's MIT licence.** They may be used only as part of LyrixMatch, on systems with NVIDIA
@@ -48,6 +51,6 @@ graphics cards. LyrixMatch is not sponsored or endorsed by NVIDIA.
 
 | Model | Source | Licence |
 | --- | --- | --- |
-| Whisper large-v3-turbo (CTranslate2 int8 conversion) | OpenAI; hosted on this project's releases | MIT |
+| Whisper large-v3-turbo (CTranslate2 conversion) | OpenAI; downloaded from Hugging Face (dropbox-dash/faster-whisper-large-v3-turbo) | MIT |
 | Demucs htdemucs weights | Meta, downloaded from Meta's server | MIT |
 | Qwen3-ForcedAligner-0.6B | Qwen team, downloaded from Hugging Face | Apache-2.0 |
