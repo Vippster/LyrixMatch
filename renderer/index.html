@@ -563,6 +563,9 @@
         }
         .wv-clip.focus { background: rgba(221,95,141,0.14); border-color: var(--accent-color); color: #fff; }
         .wv-clip.sel { outline: 2px solid #fff; outline-offset: -1px; }
+        .wv-clip::before, .wv-clip::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; }
+        .wv-clip::before { left: 1px; } .wv-clip::after { right: 1px; }
+        .wv-clip:hover::before, .wv-clip:hover::after, .wv-clip.sel::before, .wv-clip.sel::after { background: rgba(255,255,255,0.75); }
         .wv-block.other { opacity: 0.5; }
         .wv-block.est { border-style: dashed; }
         .wv-block::before, .wv-block::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; }
@@ -1848,7 +1851,7 @@
                     </div>
                     <div class="wv-lane" id="wv-lane"></div>
                     <div class="wv-scale" id="wv-scale"></div>
-                    <div class="wv-help">Top track: lines; drag one to move the whole line. Bottom track: words; drag a word to move it, or grab its left or right edge to make it shorter or longer (pushing into the next word shortens that one). Nothing can overlap. Drag a divider inside a word to move a syllable; double-click a word (or ✂ Syllables) to split it.</div>
+                    <div class="wv-help">Top track: lines; drag one to move the whole line, or grab its left or right edge to stretch or squeeze it (its words scale with it). Bottom track: words; drag a word to move it, or grab its left or right edge to make it shorter or longer (pushing into the next word shortens that one). Nothing can overlap. Drag a divider inside a word to move a syllable; double-click a word (or ✂ Syllables) to split it.</div>
                     <div class="wv-chips" id="wv-chips"></div>
                     <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo word edits</div>
                 </div>
@@ -5336,13 +5339,13 @@
                 const ws = s.words && s.words.length ? s.words : null, b0 = s.time + off, i = timed.indexOf(s), nx = timed[i + 1];
                 const a = wvStartAbs(s) + off, z = ws ? wvEndAbs(s) + off : (nx ? nx.time + off : a + 4);
                 const clip = document.createElement('div');
-                clip.className = 'wv-clip' + (s.index === wvFocus ? ' focus' : '') + (wvSel && wvSel.idx === s.index && wvSel.kind === 'line' ? ' sel' : '');
+                clip.className = 'wv-clip' + (s.index === wvFocus ? ' focus' : '') + (wvSel && wvSel.idx === s.index && wvLineKind(wvSel.kind) ? ' sel' : '');
                 clip.dataset.idx = s.index; clip.style.left = X(a); clip.style.width = W(Math.max(0.05, z - a));
                 clip.textContent = lyricsLines[s.index];
-                clip.title = `${lyricsLines[s.index]} (${wvClock(s.time)}): drag to move the whole line`;
+                clip.title = `${lyricsLines[s.index]} (${wvClock(s.time)}): drag the middle to move the whole line, an edge to stretch or squeeze it`;
                 wvEls.lane.appendChild(clip);
                 (ws || []).forEach((w, n) => {
-                    const sel = wvSel && wvSel.idx === s.index && wvSel.n === n && wvSel.kind !== 'line' ? wvSel : null;
+                    const sel = wvSel && wvSel.idx === s.index && wvSel.n === n && !wvLineKind(wvSel.kind) ? wvSel : null;
                     const b = document.createElement('div');
                     b.className = 'wv-block' + (s.index === wvFocus ? '' : ' other') + (s.wordsEstimated ? ' est' : '') + (sel ? ' sel sel-' + sel.kind : '');
                     b.textContent = w.w;
@@ -5436,7 +5439,10 @@
         const dv = e.target.closest('.wv-div');
         if (dv) return { idx: +dv.dataset.idx, n: +dv.dataset.n, kind: 'syl', j: +dv.dataset.j };
         const clip = e.target.closest('.wv-clip');
-        if (clip) return { idx: +clip.dataset.idx, kind: 'line' };
+        if (clip) {   // a line: its edges stretch or squeeze it, its middle moves it
+            const r = clip.getBoundingClientRect(), edge = Math.min(10, Math.max(4, r.width / 4));
+            return { idx: +clip.dataset.idx, kind: e.clientX - r.left < edge ? 'lstart' : r.right - e.clientX < edge ? 'lend' : 'line' };
+        }
         const b = e.target.closest('.wv-block'); if (!b) return null;
         // Edges are grab handles, wide enough to hit (a third of a short word, up to 10 px).
         const r = b.getBoundingClientRect(), edge = Math.min(10, Math.max(4, r.width / 3));
@@ -5448,6 +5454,30 @@
         const a = wvStartAbs(st) - st.time, z = wvEndAbs(st) - st.time;
         const lo = prev ? wvEndAbs(prev) - a : 0, hi = next ? wvStartAbs(next) - z : Infinity;
         st.time = wvR(Math.min(Math.max(value, Math.min(lo, st.time)), Math.max(hi, st.time)));
+    }
+    const wvLineKind = (k) => k === 'line' || k === 'lstart' || k === 'lend';
+    // Stretches or squeezes a whole line from one edge: every word (and syllable) is scaled with it,
+    // so the rhythm inside the line is kept. orig is the line as it was when the drag began.
+    function wvResizeLine(st, orig, edge, value) {
+        const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), prev = timed[k - 1], next = timed[k + 1];
+        if (!orig.words || !orig.words.length) {   // no words: only the start (the line's time) can move
+            if (edge === 'lstart') st.time = wvR(Math.min(Math.max(value, prev ? wvEndAbs(prev) : 0), next ? wvStartAbs(next) - 0.05 : Infinity));
+            return;
+        }
+        const oa = orig.time + Math.min(0, orig.words[0].t), oz = orig.time + orig.words[orig.words.length - 1].e;
+        const minLen = WV_MIN * orig.words.length;
+        let a = oa, z = oz;
+        if (edge === 'lstart') a = Math.min(Math.max(value, Math.min(prev ? wvEndAbs(prev) : 0, oa)), oz - minLen);
+        else z = Math.max(Math.min(value, Math.max(next ? wvStartAbs(next) : (audioEl.duration || 1e9), oz)), oa + minLen);
+        const f = (z - a) / Math.max(0.01, oz - oa), map = (abs) => a + (abs - oa) * f;
+        st.time = wvR(map(orig.time));
+        const conv = (rel) => wvR(map(orig.time + rel) - st.time);
+        st.words = orig.words.map(w => {
+            const c = JSON.parse(JSON.stringify(w));
+            c.t = conv(w.t); c.e = conv(w.e);
+            for (const key of ['parts', 'syl']) if (w[key]) c[key] = w[key].map(q => ({ ...q, t: conv(q.t), e: conv(q.e) }));
+            return c;
+        });
     }
     function wvZoom(factor, anchor) {
         const v = wvView || { ...wvViewNow };
@@ -5476,6 +5506,7 @@
             const pxPerSec = wvDrag.width / wvDrag.view.span;
             let v = wvDrag.v0 + (e.clientX - wvDrag.x0) / pxPerSec;
             if (wvDrag.sel.kind === 'line') wvMoveLine(st, v);
+            else if (wvDrag.sel.kind === 'lstart' || wvDrag.sel.kind === 'lend') wvResizeLine(st, wvDrag.orig, wvDrag.sel.kind, v);
             else {
                 if (!e.altKey) v = wvSnap(st, wvDrag.sel, v, pxPerSec, (audioEl.currentTime || 0) - (st.time + wvOffset()));
                 wvApply(st, wvDrag.sel, v, wvSpan);
@@ -5485,7 +5516,7 @@
             return;
         }
         const h = wvHit(e);
-        wvEls.lane.style.cursor = !h ? '' : h.kind === 'move' || h.kind === 'line' ? 'grab' : 'ew-resize';
+        wvEls.lane.style.cursor = !h ? '' : h.kind === 'move' || h.kind === 'line' ? 'grab' : 'ew-resize';   // edges (word or line) resize
     });
     wvEls.lane.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -5494,7 +5525,9 @@
         const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         if (wvFocus !== h.idx) { wvFocus = h.idx; wvViewFocus = h.idx; }
         wvSel = { ...h };
-        wvDrag = { sel: wvSel, x0: e.clientX, v0: h.kind === 'line' ? st.time : wvValueOf(st.words[h.n], h), view: { ...wvViewNow }, width: rect.width, moved: false };
+        const v0 = h.kind === 'line' ? st.time : h.kind === 'lstart' ? wvStartAbs(st) : h.kind === 'lend' ? wvEndAbs(st) : wvValueOf(st.words[h.n], h);
+        wvDrag = { sel: wvSel, x0: e.clientX, v0, view: { ...wvViewNow }, width: rect.width, moved: false,
+            orig: wvLineKind(h.kind) ? { time: st.time, words: st.words ? JSON.parse(JSON.stringify(st.words)) : null } : null };
         wvEls.lane.setPointerCapture(e.pointerId);
         wvPinnedUntil = performance.now() + 900;
         wvEls.view.focus({ preventScroll: true });
@@ -5505,7 +5538,7 @@
         const d = wvDrag; wvDrag = null;
         const st = wvFocusStamp();
         if (d.moved) { if (st) { if (d.sel.kind === 'line') histSettle(); else wvSettle(st); } saveCurrentTrackProgress(); }
-        else if (st && d.sel.kind === 'line') wvSeek(st.time + wvOffset(), true);
+        else if (st && wvLineKind(d.sel.kind)) wvSeek(st.time + wvOffset(), true);
         else if (st) { const w = st.words[d.sel.n]; wvSeek(st.time + wvOffset() + (d.sel.kind === 'end' ? w.t : wvValueOf(w, d.sel)), true); }
         renderWordView();
     };
@@ -5627,10 +5660,10 @@
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wvCloseSylEdit(false); }
     });
     wvSylEdit.addEventListener('blur', () => wvCloseSylEdit(false));
-    wvEls.lane.addEventListener('dblclick', (e) => { const h = wvHit(e); if (h && h.kind !== 'line') wvEditSyllables(); });
+    wvEls.lane.addEventListener('dblclick', (e) => { const h = wvHit(e); if (h && !wvLineKind(h.kind)) wvEditSyllables(); });
     wvEls.lane.addEventListener('contextmenu', (e) => {
         const h = wvHit(e);
-        if (!h || h.kind === 'line') return;
+        if (!h || wvLineKind(h.kind)) return;
         const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         e.preventDefault();
         wvFocus = h.idx; wvViewFocus = h.idx;
