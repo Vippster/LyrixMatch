@@ -593,7 +593,14 @@
         .wv-block.sel-start { box-shadow: inset 3px 0 0 #fff; }
         .wv-block.sel-end { box-shadow: inset -3px 0 0 #fff; }
         .wv-lane { touch-action: none; user-select: none; }
-        .wv-syl-edit { flex: 1; min-width: 120px; max-width: 260px; margin: 0 8px; padding: 3px 8px; font-size: 0.85em; background: #0b0b10; color: #fff; border: 1px solid var(--accent-color); border-radius: 6px; }
+        .wv-sylbar { position: fixed; z-index: 3000; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #16161d; border: 1px solid var(--accent-color); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); font-size: 0.85em; }
+        .wv-sylbar-tip { color: #a1a1aa; }
+        .wv-sylbar-letters { display: flex; align-items: center; font-size: 1.35em; font-weight: 600; color: #fff; }
+        .wv-sylbar-gap { width: 14px; height: 30px; margin: 0 1px; padding: 0; border: 0; border-radius: 3px; background: transparent; cursor: pointer; position: relative; }
+        .wv-sylbar-gap::after { content: ''; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 2px; background: rgba(255,255,255,0.12); }
+        .wv-sylbar-gap:hover { background: rgba(255,255,255,0.08); }
+        .wv-sylbar-gap.on::after { background: var(--accent-color); left: 5px; width: 4px; }
+        .wv-add-word { position: fixed; z-index: 3000; width: 200px; padding: 6px 9px; font-size: 0.9em; background: #0b0b10; color: #fff; border: 1px solid var(--accent-color); border-radius: 6px; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
         .wv-scale { position: relative; height: 15px; font-size: 0.68em; color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; margin-top: 2px; overflow: hidden; }
         .wv-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
@@ -1822,7 +1829,6 @@
                 <div class="word-view hidden" id="word-view" tabindex="-1">
                     <div class="wv-top">
                         <span class="wv-summary" id="wv-summary"></span>
-                        <input class="wv-syl-edit hidden" id="wv-syl-edit" spellcheck="false" autocomplete="off" title="Put | between syllables to split the word, remove a | to merge. Enter to apply, Esc to cancel">
                         <span class="wv-nav">
                             <button class="btn-secondary" id="wv-prev" title="Previous timed line (Up arrow)">▲</button>
                             <button class="btn-secondary" id="wv-replay" title="Play this line from its start (R)">▶ Line</button>
@@ -5631,39 +5637,141 @@
         w.syl = w.parts.map(p => ({ ...p }));
         return true;
     }
-    const wvSylEdit = document.getElementById('wv-syl-edit');
+    // Split / merge syllables: a small bar under the word shows its letters; clicking a gap between two
+    // letters splits the word there (or merges it back). Each click applies at once and can be undone.
+    const wvSylBar = document.createElement('div'); wvSylBar.className = 'wv-sylbar hidden'; document.body.appendChild(wvSylBar);
     function wvEditSyllables() {
-        const st = wvFocusStamp();
-        if (!st || !wvSel || wvSel.idx !== st.index || !st.words[wvSel.n]) { showToast(`Click a word in the timeline first, then press ${keyName('edit')} to split or merge its syllables.`, 'info', 4000); return; }
-        const w = st.words[wvSel.n];
-        wvSylEdit.dataset.idx = st.index; wvSylEdit.dataset.n = wvSel.n;
-        wvSylEdit.value = (wvParts(w) || [{ x: w.w }]).map(p => p.x).join('|');
-        wvSylEdit.classList.remove('hidden');
+        const st = wvSel && syncedData.find(s => s.index === wvSel.idx);
+        if (!st || !st.words || !st.words[wvSel.n]) { showToast(`Click a word in the timeline first, then press ${keyName('edit')} to split it into syllables.`, 'info', 4000); return; }
+        wvSylBar.dataset.idx = st.index; wvSylBar.dataset.n = wvSel.n;
         wvPinnedUntil = Infinity;
-        wvSylEdit.focus(); wvSylEdit.select();
+        wvDrawSylBar();
     }
-    function wvCloseSylEdit(apply) {
-        if (wvSylEdit.classList.contains('hidden')) return;
-        wvSylEdit.classList.add('hidden');
+    function wvDrawSylBar() {
+        const st = syncedData.find(s => s.index === +wvSylBar.dataset.idx), w = st && st.words && st.words[+wvSylBar.dataset.n];
+        if (!w) { wvCloseSylBar(); return; }
+        const cuts = new Set(); let c = 0;
+        (wvParts(w) || []).slice(0, -1).forEach(p => { c += p.x.length; cuts.add(c); });
+        wvSylBar.innerHTML = '<span class="wv-sylbar-tip">Click between letters to split:</span>';
+        const letters = document.createElement('span'); letters.className = 'wv-sylbar-letters';
+        [...w.w].forEach((ch, i) => {
+            if (i > 0) {
+                const g = document.createElement('button'); g.className = 'wv-sylbar-gap' + (cuts.has(i) ? ' on' : '');
+                g.title = cuts.has(i) ? 'Join these syllables' : 'Split here';
+                g.addEventListener('click', () => {
+                    cuts.has(i) ? cuts.delete(i) : cuts.add(i);
+                    let text = '', prev = 0;
+                    [...cuts].sort((a, b) => a - b).forEach(k => { text += w.w.slice(prev, k) + '|'; prev = k; });
+                    wvRecord(st);
+                    if (wvSetSyllables(w, text + w.w.slice(prev))) { wvSettle(st); saveCurrentTrackProgress(); } else histSettle();
+                    renderWordView(); wvDrawSylBar();
+                });
+                letters.appendChild(g);
+            }
+            const l = document.createElement('span'); l.textContent = ch; letters.appendChild(l);
+        });
+        wvSylBar.appendChild(letters);
+        const done = document.createElement('button'); done.className = 'btn-secondary btn-sm'; done.textContent = 'Done';
+        done.addEventListener('click', wvCloseSylBar); wvSylBar.appendChild(done);
+        wvSylBar.classList.remove('hidden');
+        const b = wvBlocks.get(`${st.index}:${wvSylBar.dataset.n}`), r = (b || wvEls.lane).getBoundingClientRect(), bar = wvSylBar.getBoundingClientRect();
+        wvSylBar.style.left = Math.max(8, Math.min(window.innerWidth - bar.width - 8, r.left + r.width / 2 - bar.width / 2)) + 'px';
+        wvSylBar.style.top = Math.min(window.innerHeight - bar.height - 8, r.bottom + 8) + 'px';
+    }
+    function wvCloseSylBar() {
+        if (wvSylBar.classList.contains('hidden')) return;
+        wvSylBar.classList.add('hidden');
         wvPinnedUntil = performance.now() + 900;
-        const st = syncedData.find(s => s.index === +wvSylEdit.dataset.idx), w = st && st.words && st.words[+wvSylEdit.dataset.n];
-        if (apply && w) {
-            wvRecord(st);
-            if (wvSetSyllables(w, wvSylEdit.value)) { wvSettle(st); saveCurrentTrackProgress(); }
-            else if (!histSettle()) showToast(`Only add or remove | between the letters of "${w.w}". To change the word itself, edit the lyrics.`, 'warning', 5000);
-        }
         wvEls.view.focus({ preventScroll: true });
+    }
+    document.addEventListener('mousedown', (e) => { if (!wvSylBar.contains(e.target) && !e.target.closest('#wv-syllables')) wvCloseSylBar(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') wvCloseSylBar(); });
+
+    // Add a word in an empty spot: it goes into the line being sung there, in time order, and into the
+    // line's text too (the words of a line are its text, split at spaces).
+    function wvLineAt(abs) {
+        const timed = wvTimed().filter(s => s.words && s.words.length), off = wvOffset();
+        let st = timed[0];
+        for (const s of timed) if (wvStartAbs(s) + off <= abs) st = s;
+        return st;
+    }
+    function wvAddWord(abs, text, after) {   // after: { idx, n } to put it right after that word
+        const st = after ? syncedData.find(s => s.index === after.idx) : wvLineAt(abs); if (!st) return;
+        const word = text.trim().replace(/\s+/g, ' ');
+        if (!word || word.includes(' ')) { showToast('Type one word (no spaces).', 'warning', 4000); return; }
+        const ws = st.words, rel = wvR(abs - wvOffset() - st.time);
+        const n = ws.findIndex(w => w.t > rel), at = after ? after.n + 1 : n < 0 ? ws.length : n;
+        const prev = ws[at - 1], next = ws[at];
+        histRecord(); histOf().undo.at(-1).lyricsUndo = true;   // the line's text changes too; undo puts it back
+        // Squeezed between words: take the time from the neighbours (the word before first), so adding always works.
+        const want = 0.3, lo = prev ? prev.e : -Infinity, hi = next ? next.t : wvLineRoom(st).hi;
+        let t = Math.max(rel, lo), e = Math.min(t + want, hi);
+        if (e - t < want && prev && prev.e - prev.t > 2 * WV_MIN) {
+            const give = Math.min(want - (e - t), (prev.e - prev.t) / 2);
+            wvRetime(prev, prev.t, prev.e - give); t = prev.e; e = Math.min(t + want, hi);
+        }
+        if (e - t < want && next && next.e - next.t > 2 * WV_MIN) {
+            const give = Math.min(want - (e - t), (next.e - next.t) / 2);
+            wvRetime(next, next.t + give, next.e); e = Math.min(t + want, next.t);
+        }
+        if (e - t < WV_MIN) { histSettle(); showToast('There is no room for a word there: the words around it are already very short.', 'warning', 5000); return; }
+        ws.splice(at, 0, { w: word, t: wvR(t), e: wvR(e) });
+        const toks = lyricsLines[st.index].split(' ');
+        toks.splice(Math.min(at, toks.length), 0, word);
+        lyricsLines[st.index] = st.text = toks.join(' ');
+        batchTracks[currentTrackIndex].rawLyrics = lyricsLines.join('\n');
+        st.wordsHand = true;
+        saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus();
+        wvFocus = st.index; wvSel = { idx: st.index, n: at, kind: 'move' }; wvSig = '';
         renderWordView();
     }
-    wvSylEdit.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); wvCloseSylEdit(true); }
-        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wvCloseSylEdit(false); }
+    function wvDeleteWord(st, n) {
+        if (st.words.length < 2) { showToast('A line needs at least one word. To remove the line, use the list view.', 'info', 5000); return; }
+        histRecord(); histOf().undo.at(-1).lyricsUndo = true;
+        const [gone] = st.words.splice(n, 1);
+        const toks = lyricsLines[st.index].split(' ');
+        const k = toks[n] === gone.w ? n : toks.indexOf(gone.w);
+        if (k >= 0) toks.splice(k, 1);
+        lyricsLines[st.index] = st.text = toks.join(' ');
+        batchTracks[currentTrackIndex].rawLyrics = lyricsLines.join('\n');
+        st.wordsHand = true; wvSel = null; wvSig = '';
+        saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus();
+        renderWordView();
+    }
+    // A small box at the mouse to type the new word in.
+    function wvAskWord(x, y, abs, after) {
+        const box = document.createElement('input'); box.className = 'wv-add-word'; box.placeholder = 'Type the word, then Enter';
+        box.style.left = Math.min(window.innerWidth - 220, x) + 'px'; box.style.top = Math.min(window.innerHeight - 40, y) + 'px';
+        document.body.appendChild(box);
+        let done = false;
+        const finish = (ok) => { if (done) return; done = true; const v = box.value; box.remove(); wvEls.view.focus({ preventScroll: true }); if (ok && v.trim()) wvAddWord(abs, v, after); };
+        box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+        box.addEventListener('blur', () => finish(true));
+        wvPinnedUntil = performance.now() + 3000;
+        box.focus();
+    }
+    wvEls.lane.addEventListener('dblclick', (e) => {
+        // The first click redraws the blocks, so the event's own target is the strip: look under the mouse instead.
+        const h = wvHit({ target: document.elementFromPoint(e.clientX, e.clientY) || e.target, clientX: e.clientX }); if (!h || wvLineKind(h.kind)) return;
+        wvSel = { idx: h.idx, n: h.n, kind: 'move' }; wvFocus = h.idx; renderWordView(); wvEditSyllables();
     });
-    wvSylEdit.addEventListener('blur', () => wvCloseSylEdit(false));
-    wvEls.lane.addEventListener('dblclick', (e) => { const h = wvHit(e); if (h && !wvLineKind(h.kind)) wvEditSyllables(); });
     wvEls.lane.addEventListener('contextmenu', (e) => {
         const h = wvHit(e);
-        if (!h || wvLineKind(h.kind)) return;
+        if (!h) {   // empty space: add a word there, play from there
+            e.preventDefault();
+            const r = wvEls.lane.getBoundingClientRect(), abs = wvViewNow.t0 + ((e.clientX - r.left) / r.width) * wvViewNow.span;
+            const line = wvLineAt(abs);
+            popMenu(e.clientX, e.clientY, [
+                { label: line ? `+ Add a Word Here (in "${lyricsLines[line.index].slice(0, 30)}${lyricsLines[line.index].length > 30 ? '…' : ''}")` : '+ Add a Word Here', run: () => line ? wvAskWord(e.clientX, e.clientY, abs) : showToast('Time some words first (Word timing), then words can be added here.', 'info', 5000) },
+                { label: '▶ Play From Here', run: () => wvSeek(abs, true) },
+                '-',
+                { label: '+ Zoom In Here', run: () => wvZoom(1 / 1.6, abs) },
+                { label: '− Zoom Out', run: () => wvZoom(1.6, abs) },
+                { label: 'Fit the Line', run: () => { wvView = null; renderWordView(); } },
+            ]);
+            return;
+        }
+        if (wvLineKind(h.kind)) return;
         const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         e.preventDefault();
         wvFocus = h.idx; wvViewFocus = h.idx;
@@ -5677,7 +5785,10 @@
             { label: '− Shorter (0.05 s)', run: click('wv-shorter') },
             { label: '− Much Shorter (0.5 s)', run: click('wv-shorter', { shiftKey: true }) },
             '-',
-            { label: '✂ Split Into Syllables / Merge…', run: () => wvEditSyllables() },
+            { label: '✂ Split Into Syllables…', run: () => wvEditSyllables() },
+            { label: '+ Add a Word After This', run: () => { const r = wvBlocks.get(`${st.index}:${h.n}`).getBoundingClientRect(); wvAskWord(r.right, r.bottom + 4, st.time + wvOffset() + st.words[h.n].e, { idx: st.index, n: h.n }); } },
+            { label: '✕ Delete This Word', danger: true, run: () => wvDeleteWord(st, h.n) },
+            '-',
             { label: '⚑ Flag This Line', run: () => toggleFlagOf(st.index) },
         ]);
     });
@@ -5689,13 +5800,26 @@
         const fine = currentFinePeaks(); if (!fine) return;
         const cv = document.createElement('canvas'); cv.className = 'wv-wave';
         wvEls.lane.prepend(cv);
-        const w = cv.width = Math.max(1, wvEls.lane.clientWidth), h = cv.height = Math.max(1, wvEls.lane.clientHeight);
-        const ctx = cv.getContext('2d'); ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(1, Math.round(wvEls.lane.clientWidth * dpr)), h = Math.max(1, Math.round(wvEls.lane.clientHeight * dpr));
+        cv.width = w; cv.height = h;
+        // Zoomed in, a loudness value covers many pixels: draw a curve through them instead of steps.
+        // Zoomed out, take the loudest value under each pixel so short sounds still show.
+        const at = (q) => { const i = Math.floor(q), f = q - i, a = fine[Math.max(0, Math.min(fine.length - 1, i))] || 0, b = fine[Math.max(0, Math.min(fine.length - 1, i + 1))] || 0; return a + (b - a) * (f * f * (3 - 2 * f)); };
+        const v = new Float32Array(w), per = (span * FINE_RATE) / w;
         for (let x = 0; x < w; x++) {
-            const a = Math.floor((from + (x / w) * span) * FINE_RATE), b = Math.max(a + 1, Math.floor((from + ((x + 1) / w) * span) * FINE_RATE));
-            let v = 0; for (let q = Math.max(0, a); q < b && q < fine.length; q++) if (fine[q] > v) v = fine[q];
-            const bar = v * (h - 4); ctx.fillRect(x, (h - bar) / 2, 1, Math.max(1, bar));
+            const q0 = (from + (x / w) * span) * FINE_RATE - 0.5;
+            if (per <= 1) v[x] = q0 < -1 || q0 > fine.length ? 0 : at(q0);
+            else { let m = 0; for (let q = Math.max(0, Math.floor(q0)); q < q0 + per && q < fine.length; q++) if (fine[q] > m) m = fine[q]; v[x] = m; }
         }
+        const sm = new Float32Array(w), R = Math.max(1, Math.round(dpr));
+        for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let k = -R; k <= R; k++) { const y = v[x + k]; if (y !== undefined) { s += y; n++; } } sm[x] = s / n; }
+        const ctx = cv.getContext('2d'), mid = h / 2, amp = (h - 4 * dpr) / 2;
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.beginPath(); ctx.moveTo(0, mid);
+        for (let x = 0; x < w; x++) ctx.lineTo(x, mid - Math.max(0.5 * dpr, sm[x] * amp));
+        for (let x = w - 1; x >= 0; x--) ctx.lineTo(x, mid + Math.max(0.5 * dpr, sm[x] * amp));
+        ctx.closePath(); ctx.fill();
     }
     function escapeHtmlForWv(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function wvSeek(t, play) {
@@ -6427,6 +6551,16 @@
         const from = dir < 0 ? h.undo : h.redo, to = dir < 0 ? h.redo : h.undo;
         const s = from.pop();
         if (!s) { showToast(dir < 0 ? 'Nothing to undo.' : 'Nothing to redo.', 'info', 2500); return; }
+        if (s.lyrics !== t.rawLyrics && s.lyricsUndo && s.lyrics.split(/\r?\n/).length === lyricsLines.length) {
+            to.push({ ...histSnap(t), key: null, at: 0, lyricsUndo: true });
+            t.rawLyrics = s.lyrics; lyricsLines = s.lyrics.split(/\r?\n/);
+            syncedData = JSON.parse(s.data); t.syncedData = syncedData;
+            currentLineIndex = s.cur; t.flaggedLines = JSON.parse(s.flags);
+            wvSel = null; wvSig = ''; leEls.text.dataset.sig = '';
+            saveCurrentTrackProgress(); rebuildProductionDOM(); updateVisualFocus(); updateFlagCount(); updateUndoRedoButtons();
+            if (wordViewActive) renderWordView();
+            return;
+        }
         if (s.lyrics !== t.rawLyrics) {
             from.length = 0; updateUndoRedoButtons();
             showToast('The lyrics were edited since then, so earlier timing changes can no longer be undone here.', 'info', 6000);
