@@ -1849,6 +1849,7 @@
                             <button class="btn-secondary" id="wv-shorter" title="Make the selected word shorter: its end moves earlier by 0.05 s (Shift: 0.5 s, Alt: 0.01 s)">− Shorter</button>
                             <button class="btn-secondary" id="wv-longer" title="Make the selected word longer: its end moves later by 0.05 s (Shift: 0.5 s, Alt: 0.01 s). The next word is trimmed if they would overlap">+ Longer</button>
                             <button class="btn-secondary" id="wv-syllables" title="Split the selected word into syllables, or merge them (E, or double-click the word)">✂ Syllables</button>
+                            <button class="btn-secondary" id="wv-realign" title="Let the AI listen to this line again and redo its time and word times. Other lines are not changed.">✦ Re-align</button>
                             <button class="btn-secondary" id="wv-loop" title="Repeat this line while you edit it (L)">⟲ Loop</button>
                             <button class="btn-secondary" id="wv-undo" title="Undo the last word edit (Ctrl+Z)" disabled>↶ Undo</button>
                             <button class="btn-secondary" id="wv-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
@@ -1863,6 +1864,7 @@
                             <li><b>Bottom track</b>: words. Click to hear one, drag to move it, drag an edge to make it shorter or longer.</li>
                             <li>Words snap to their neighbours and the playhead; hold <kbd>Alt</kbd> while dragging to stop snapping. Nothing can overlap.</li>
                             <li><b>Right-click</b> empty space to add a word there; right-click a word to add one after it or delete it.</li>
+                            <li><b>✦ Re-align</b> (or right-click a line) lets the AI redo just that line's time and words.</li>
                             <li><b>Double-click</b> a word to split it into syllables: click between letters. Drag a divider to move a syllable.</li>
                             <li><kbd>Ctrl</kbd> + scroll to zoom, scroll to move along the song.</li>
                         </ul>
@@ -5806,7 +5808,16 @@
             ]);
             return;
         }
-        if (wvLineKind(h.kind)) return;
+        if (wvLineKind(h.kind)) {
+            e.preventDefault();
+            wvFocus = h.idx; wvViewFocus = h.idx; renderWordView();
+            popMenu(e.clientX, e.clientY, [
+                { label: '✦ Re-align This Line (AI)', run: () => wvRealignLine(h.idx) },
+                { label: '▶ Play This Line', run: () => wvReplay() },
+                { label: '⚑ Flag This Line', run: () => toggleFlagOf(h.idx) },
+            ]);
+            return;
+        }
         const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         e.preventDefault();
         wvFocus = h.idx; wvViewFocus = h.idx;
@@ -5824,6 +5835,7 @@
             { label: '+ Add a Word After This', run: () => { const r = wvBlocks.get(`${st.index}:${h.n}`).getBoundingClientRect(); wvAskWord(r.right, r.bottom + 4, st.time + wvOffset() + st.words[h.n].e, { idx: st.index, n: h.n }); } },
             { label: '✕ Delete This Word', danger: true, run: () => wvDeleteWord(st, h.n) },
             '-',
+            { label: '✦ Re-align This Line (AI)', run: () => wvRealignLine(st.index) },
             { label: '⚑ Flag This Line', run: () => toggleFlagOf(st.index) },
         ]);
     });
@@ -7677,7 +7689,7 @@
     // side (vocals isolated on just that stretch, so it takes seconds, not minutes)
     // and re-times the one line. Neighbouring lines in that stretch are matched too
     // so the line has context, but only the chosen line is changed.
-    async function realignLine(index) {
+    async function realignLine(index, opts = {}) {
         const track = batchTracks[currentTrackIndex];
         if (!track || !isElectron || !window.lyrix.autoAlignStart) return;
         if (alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
@@ -7714,8 +7726,8 @@
         if (batchTracks[currentTrackIndex] !== track || lyricsLines[index] !== sub[index - lo]) { showToast('The track or line changed while re-aligning — result discarded.', 'warning'); return; }
         const hit = res.lines.find(r => r.index === index - lo);
         if (!hit || hit.interpolated || hit.confidence < AUTO_ALIGN_CONFIDENCE_FLOOR) {
-            showToast('Could not hear that line clearly in this stretch, so it was left as it was. Try nudging a neighbouring line closer, or time it by hand.', 'warning', 9000);
-            return;
+            if (!opts.quiet) showToast('Could not hear that line clearly in this stretch, so it was left as it was. Try nudging a neighbouring line closer, or time it by hand.', 'warning', 9000);
+            return false;
         }
         histRecord();
         let stamp = stampOf(index);
@@ -7728,6 +7740,7 @@
         currentLineIndex = keepCursor; updateVisualFocus();
         flagReviewCursor = index;
         const elapsed = (t) => formatLrcTime(t);
+        if (opts.quiet) return true;
         showToast(`Line ${index + 1} re-timed to ${elapsed(hit.time)}${snapshotTime !== null ? ` (was ${elapsed(snapshotTime)})` : ''}${deviceNote(res)}.`, 'success', 10000, {
             label: 'Undo',
             onClick: () => {
@@ -7743,6 +7756,43 @@
         });
     }
     if (!(isElectron && window.lyrix.autoAlignStart)) document.getElementById('ctx-realign-btn').classList.add('hidden');
+
+    // Word Editor: let the AI redo one line. First the line's time (Re-align, as above), then its words
+    // with the word aligner, listening between this line and the next. Other lines are not changed.
+    async function wvRealignLine(index) {
+        const track = batchTracks[currentTrackIndex];
+        if (!track || !isElectron || !window.lyrix.fillWordsStart) { showToast('Re-aligning needs the AI add-ons (Settings › AI add-ons).', 'info', 6000); return; }
+        if (alignBusy || fillWordsBusy || dictateBusy) { showToast('The AI is busy. Wait for it to finish or cancel it first.', 'info'); return; }
+        if (typeof track.fileHandle !== 'string' || !track.fileHandle) { showToast('Re-aligning needs the audio file on disk. Relink this track\'s audio first.', 'warning'); return; }
+        const before = JSON.stringify(syncedData.find(s => s.index === index) || null);
+        const timeMoved = await realignLine(index, { quiet: true });
+        const st = syncedData.find(s => s.index === index);
+        if (!st) { showToast('Could not hear that line clearly, so it was left as it was. Give it a rough time first.', 'warning', 8000); return; }
+        const timed = wvTimed(), k = timed.findIndex(s => s.index === index), next = timed[k + 1];
+        const lines = [{ index, time: st.time, text: lyricsLines[index] }, ...(next ? [{ index: next.index, time: next.time, text: lyricsLines[next.index] }] : [])];
+        fillWordsBusy = true; setAlignBusy('fill');
+        let res;
+        try { res = await withHelperProgress((t) => { wvRealignBtn.textContent = `${t}…`; }, () => window.lyrix.fillWordsStart(track.fileHandle, lines, { ...helperOptions(), wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3', syllables: settings.syllableTiming !== false })); }
+        finally { fillWordsBusy = false; clearAlignBusy(); wvRealignBtn.textContent = WV_REALIGN_LABEL; }
+        const r = res && res.ok && res.lines.find(x => x.index === index);
+        if (batchTracks[currentTrackIndex] !== track || !st || st.time !== lines[0].time) { showToast('The line changed while listening, so the new word times were not used.', 'warning', 8000); return; }
+        if (r && r.words && r.words.length) {
+            if (!timeMoved) histRecord();   // a moved time already recorded the undo step
+            st.words = r.words; delete st.lineEnd; delete st.wordsHand; delete st.wordsSource;
+            if (r.estimated) st.wordsEstimated = true; else delete st.wordsEstimated;
+            if (r.estimated) track.flaggedLines = Array.from(new Set([...(track.flaggedLines || []), index])).sort((a, b) => a - b);
+            saveCurrentTrackProgress();
+        }
+        wvFocus = index; wvSel = null; wvSig = ''; wvLaneSig = '';
+        if (wordViewActive) renderWordView();
+        const changed = JSON.stringify(syncedData.find(s => s.index === index) || null) !== before;
+        if (!res || !res.ok) showToast(res && res.code === 'cancelled' ? 'Re-align cancelled.' : `Re-aligning the words failed: ${res ? res.error : 'no answer'}`, res && res.code === 'cancelled' ? 'info' : 'error', 8000);
+        else if (!changed) showToast('The AI heard this line the same way, so nothing changed.', 'info', 6000);
+        else showToast(`Line ${index + 1} re-aligned${timeMoved ? ' (its time and words)' : ' (its words; the line time was already right)'}${r && r.estimated ? '. Its words could not be heard clearly, so they were spaced evenly and the line flagged' : ''}. Ctrl+Z undoes it.`, 'success', 9000);
+    }
+    const wvRealignBtn = document.getElementById('wv-realign'), WV_REALIGN_LABEL = wvRealignBtn.textContent;
+    if (!(isElectron && window.lyrix.fillWordsStart)) wvRealignBtn.classList.add('hidden');
+    wvRealignBtn.addEventListener('click', () => { const st = wvFocusStamp(); if (st) wvRealignLine(st.index); });
 
     // ── Add word timings to lines that are already timed ────────────────
     // Keeps every line's time exactly as it is (Auto-Align, an imported .lrc, or stamped by hand)
