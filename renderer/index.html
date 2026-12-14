@@ -5258,7 +5258,11 @@
     let wvView = null, wvViewNow = { t0: 0, span: 4 }, wvViewFocus = null, wvLaneSig = '', wvBlocks = new Map(), wvBlockList = [];
     const WV_MIN_SPAN = 0.25, WV_MAX_SPAN = 600;
     const wvStartAbs = (s) => s.time + (s.words && s.words.length ? Math.min(0, s.words[0].t) : 0);
-    const wvEndAbs = (s) => (s.words && s.words.length ? s.time + s.words[s.words.length - 1].e : s.time);
+    // A line's own end (lineEnd, seconds after its time) is set by dragging its clip's edge; its words
+    // may stop before it. The line ends at whichever is later.
+    const wvEndAbs = (s) => Math.max(s.words && s.words.length ? s.time + s.words[s.words.length - 1].e : s.time, s.lineEnd != null ? s.time + s.lineEnd : -Infinity);
+    // Where a line's clip ends on the timeline: a line with no words and no end of its own runs to the next line.
+    const wvClipEnd = (s, next) => (s.words && s.words.length) || s.lineEnd != null ? wvEndAbs(s) : (next ? next.time : s.time + 4);
     // How far a line's words may reach, relative to the line: up to the start of the next line's words.
     function wvLineRoom(st) {
         const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), next = timed[k + 1];
@@ -5353,7 +5357,7 @@
         // The timeline: every line that shows in the view, as a clip with its words under it.
         const visible = timed.filter((s, i) => {
             const nx = timed[i + 1], a = wvStartAbs(s) + off;
-            const z = s.words && s.words.length ? wvEndAbs(s) + off : (nx ? nx.time + off : a + 4);
+            const z = wvClipEnd(s, nx) + off;
             return z >= t0 && a <= t0 + span;
         });
         if (!wvDrag && visible.reduce((ch, s) => wvTidy(s) || ch, false)) saveCurrentTrackProgress();
@@ -5367,7 +5371,7 @@
             const X = (abs) => `${((abs - t0) / span) * 100}%`, W = (d) => `${(d / span) * 100}%`;
             visible.forEach(s => {
                 const ws = s.words && s.words.length ? s.words : null, b0 = s.time + off, i = timed.indexOf(s), nx = timed[i + 1];
-                const a = wvStartAbs(s) + off, z = ws ? wvEndAbs(s) + off : (nx ? nx.time + off : a + 4);
+                const a = wvStartAbs(s) + off, z = wvClipEnd(s, nx) + off;
                 const clip = document.createElement('div');
                 clip.className = 'wv-clip' + (s.index === wvFocus ? ' focus' : '') + (wvSel && wvSel.idx === s.index && wvLineKind(wvSel.kind) ? ' sel' : '');
                 clip.dataset.idx = s.index; clip.style.left = X(a); clip.style.width = W(Math.max(0.05, z - a));
@@ -5486,39 +5490,35 @@
         st.time = wvR(Math.min(Math.max(value, Math.min(lo, st.time)), Math.max(hi, st.time)));
     }
     const wvLineKind = (k) => k === 'line' || k === 'lstart' || k === 'lend';
-    // Crops or extends a line from one edge, like trimming a clip: only the words at that edge change.
-    // Shrinking cuts the edge word down; past it, the words are pushed together at their shortest
-    // (WV_MIN each), never inside each other. Growing lengthens the edge word. Neighbouring lines never
-    // move: the edge stops where they begin. orig is the line as it was when the drag began.
+    // Moves one edge of a line, like trimming a clip. The edge moves on its own over empty space; only
+    // when it reaches a word does it crop that word, then push the words beyond together at their
+    // shortest (WV_MIN each), never inside each other. Neighbouring lines never move: the edge stops
+    // where they begin. orig is the line as it was when the drag began.
     function wvResizeLine(st, orig, edge, value) {
         const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), prev = timed[k - 1], next = timed[k + 1];
         const prevEnd = prev ? wvEndAbs(prev) : 0, nextStart = next ? wvStartAbs(next) : (audioEl.duration || 1e9);
-        if (!orig.words || !orig.words.length) {   // no words: only the start (the line's time) can move
-            if (edge === 'lstart') st.time = wvR(Math.min(Math.max(value, prevEnd), next ? nextStart - 0.05 : Infinity));
-            return;
-        }
-        const T = orig.time, n = orig.words.length, m = WV_MIN;
-        const A = orig.words.map(w => T + w.t), Z = orig.words.map(w => T + w.e), t = [], e = [];
+        const T = orig.time, ws = orig.words || [], n = ws.length, m = WV_MIN;
+        const A = ws.map(w => T + w.t), Z = ws.map(w => T + w.e), t = [...A], e = [...Z];
+        const oStart = wvStartAbs({ time: T, words: ws }), oEnd = wvClipEnd({ time: T, words: ws, lineEnd: orig.lineEnd }, next);
+        let time = T, end = oEnd;
         if (edge === 'lend') {
-            const end = Math.min(Math.max(value, A[0] + n * m), Math.max(nextStart, Z[n - 1]));
+            end = Math.min(Math.max(value, n ? A[0] + n * m : T + 0.05), Math.max(nextStart, oEnd));
             let limit = end;
-            for (let i = n - 1; i >= 0; i--) {
-                e[i] = i === n - 1 ? end : Math.min(Z[i], limit);
-                t[i] = Math.min(A[i], e[i] - m);
-                limit = t[i];
-            }
+            for (let i = n - 1; i >= 0 && Z[i] > limit; i--) { e[i] = limit; t[i] = Math.min(A[i], limit - m); limit = t[i]; }
         } else {
-            const start = Math.max(Math.min(value, Z[n - 1] - n * m), Math.min(prevEnd, A[0]));
+            const start = Math.max(Math.min(value, n ? Z[n - 1] - n * m : oEnd - 0.05), Math.min(prevEnd, oStart));
             let limit = start;
-            for (let i = 0; i < n; i++) {
-                t[i] = i === 0 ? start : Math.max(A[i], limit);
-                e[i] = Math.max(Z[i], t[i] + m);
-                limit = e[i];
-            }
+            for (let i = 0; i < n && A[i] < limit; i++) { t[i] = limit; e[i] = Math.max(Z[i], limit + m); limit = e[i]; }
+            time = start;
         }
-        // The line's time moves with its first word, so the line still starts where it is sung.
-        st.time = wvR(T + (t[0] - A[0]));
-        st.words = orig.words.map((w, i) => { const c = JSON.parse(JSON.stringify(w)); wvRetime(c, t[i] - st.time, e[i] - st.time); return c; });
+        st.time = wvR(time);
+        st.lineEnd = wvR(end - st.time);
+        if (n) st.words = ws.map((w, i) => {
+            const c = JSON.parse(JSON.stringify(w));
+            if (t[i] !== A[i] || e[i] !== Z[i]) wvRetime(c, t[i] - st.time, e[i] - st.time);
+            else { const d = T - st.time; c.t = wvR(c.t + d); c.e = wvR(c.e + d); for (const key of ['parts', 'syl']) if (c[key]) c[key].forEach(q => { q.t = wvR(q.t + d); q.e = wvR(q.e + d); }); }
+            return c;
+        });
     }
     function wvZoom(factor, anchor) {
         const v = wvView || { ...wvViewNow };
@@ -5566,9 +5566,9 @@
         const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         if (wvFocus !== h.idx) { wvFocus = h.idx; wvViewFocus = h.idx; }
         wvSel = { ...h };
-        const v0 = h.kind === 'line' ? st.time : h.kind === 'lstart' ? wvStartAbs(st) : h.kind === 'lend' ? wvEndAbs(st) : wvValueOf(st.words[h.n], h);
+        const v0 = h.kind === 'line' ? st.time : h.kind === 'lstart' ? wvStartAbs(st) : h.kind === 'lend' ? wvClipEnd(st, wvTimed()[wvTimed().findIndex(s => s.index === st.index) + 1]) : wvValueOf(st.words[h.n], h);
         wvDrag = { sel: wvSel, x0: e.clientX, v0, view: { ...wvViewNow }, width: rect.width, moved: false,
-            orig: wvLineKind(h.kind) ? { time: st.time, words: st.words ? JSON.parse(JSON.stringify(st.words)) : null } : null };
+            orig: wvLineKind(h.kind) ? { time: st.time, lineEnd: st.lineEnd, words: st.words ? JSON.parse(JSON.stringify(st.words)) : null } : null };
         wvEls.lane.setPointerCapture(e.pointerId);
         wvPinnedUntil = performance.now() + 900;
         wvEls.view.focus({ preventScroll: true });
@@ -7719,7 +7719,7 @@
         }
         histRecord();
         let stamp = stampOf(index);
-        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; delete stamp.wordsHand; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
+        if (stamp) { stamp.time = hit.time; delete stamp.wordsEstimated; delete stamp.wordsSource; delete stamp.wordsHand; delete stamp.lineEnd; if (wordMode() && hit.words && hit.words.length) stamp.words = hit.words; else delete stamp.words; }
         else { syncedData.push({ index, time: hit.time, text: lyricsLines[index], ...(wordMode() && hit.words && hit.words.length ? { words: hit.words } : {}) }); syncedData.sort((a, b) => a.index - b.index); }
         unflagLine(index);
         saveCurrentTrackProgress();
@@ -7808,7 +7808,7 @@
         syncedData.forEach(s => {
             const r = byIndex.get(s.index);
             if (!r || !r.words || !r.words.length || (s.wordsHand && s.words && s.words.length)) return;
-            s.words = r.words;
+            s.words = r.words; delete s.lineEnd;   // new words: the old hand-set line end no longer fits them
             filled++;
             delete s.wordsSource;
             if (r.estimated) { s.wordsEstimated = true; estimated.push(s.index); } else delete s.wordsEstimated;
