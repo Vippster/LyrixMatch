@@ -555,7 +555,23 @@
         .wv-badge.est { background: rgba(240,160,48,0.12); color: #f0a030; border: 1px solid #805010; }
         .wv-badge.none { background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); border: 1px solid var(--border-color); }
         .wv-badge.ok { background: rgba(80,200,120,0.1); color: #5ccf86; border: 1px solid #2b6b41; }
-        .wv-lane { position: relative; height: 84px; background: #0b0b10; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+        .wv-lane { position: relative; height: 104px; background: #0b0b10; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+        .wv-clip {
+            position: absolute; top: 5px; height: 22px; border-radius: 5px; background: rgba(140,160,255,0.10); border: 1px solid rgba(140,160,255,0.35);
+            font-size: 0.68em; color: rgba(255,255,255,0.65); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 6px;
+            line-height: 20px; box-sizing: border-box; cursor: grab;
+        }
+        .wv-clip.focus { background: rgba(221,95,141,0.14); border-color: var(--accent-color); color: #fff; }
+        .wv-clip.sel { outline: 2px solid #fff; outline-offset: -1px; }
+        .wv-block.other { opacity: 0.5; }
+        .wv-block.est { border-style: dashed; }
+        .wv-block::before, .wv-block::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; }
+        .wv-block::before { left: 1px; } .wv-block::after { right: 1px; }
+        .wv-block:hover::before, .wv-block:hover::after, .wv-block.sel::before, .wv-block.sel::after { background: rgba(255,255,255,0.75); }
+        .wv-zoombar { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 0.85em; }
+        .wv-zoombar .btn-sm { min-width: 30px; }
+        .wv-zoom-label { color: rgba(255,255,255,0.55); margin-left: 4px; }
+        .wv-zoom-hint { color: #71717a; font-size: 0.85em; margin-left: auto; }
         .wv-lane.hidden { display: none; }
         .wv-block {
             position: absolute; height: 24px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
@@ -568,7 +584,7 @@
         .wv-w.wv-part { padding: 0; border-radius: 2px; }
         .wv-word { white-space: nowrap; }
         .wv-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-        .wv-div { position: absolute; top: 3px; bottom: 3px; width: 9px; margin-left: -4px; cursor: ew-resize; background: linear-gradient(90deg, transparent 4px, rgba(255,255,255,0.6) 4px, rgba(255,255,255,0.6) 5px, transparent 5px); }
+        .wv-div { position: absolute; bottom: 5px; height: 24px; width: 9px; margin-left: -4px; cursor: ew-resize; background: linear-gradient(90deg, transparent 4px, rgba(255,255,255,0.6) 4px, rgba(255,255,255,0.6) 5px, transparent 5px); }
         .wv-div.sel { background: linear-gradient(90deg, transparent 3px, #fff 3px, #fff 6px, transparent 6px); }
         .wv-block.sel { outline: 2px solid #fff; outline-offset: -1px; }
         .wv-block.sel-start { box-shadow: inset 3px 0 0 #fff; }
@@ -576,7 +592,9 @@
         .wv-lane { touch-action: none; user-select: none; }
         .wv-syl-edit { flex: 1; min-width: 120px; max-width: 260px; margin: 0 8px; padding: 3px 8px; font-size: 0.85em; background: #0b0b10; color: #fff; border: 1px solid var(--accent-color); border-radius: 6px; }
         .wv-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; pointer-events: none; }
-        .wv-scale { display: flex; justify-content: space-between; font-size: 0.68em; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums; margin-top: -6px; }
+        .wv-scale { position: relative; height: 15px; font-size: 0.68em; color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; margin-top: 2px; overflow: hidden; }
+        .wv-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+        .wv-scale span::before { content: ''; position: absolute; left: 50%; top: -3px; height: 3px; width: 1px; background: rgba(255,255,255,0.3); }
         .wv-help { font-size: 0.74em; color: #71717a; margin: 4px 2px 0; line-height: 1.4; }
         .wv-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
         .wv-chip {
@@ -1821,9 +1839,16 @@
                         <div class="wv-badges" id="wv-badges"></div>
                         <div class="wv-ctx" id="wv-next-line"></div>
                     </div>
+                    <div class="wv-zoombar">
+                        <button class="btn-secondary btn-sm" id="wv-zoom-out" title="Zoom out (Ctrl + scroll)">−</button>
+                        <button class="btn-secondary btn-sm" id="wv-zoom-in" title="Zoom in (Ctrl + scroll)">+</button>
+                        <button class="btn-secondary btn-sm" id="wv-zoom-fit" title="Fit the timeline to the current line">Fit line</button>
+                        <span class="wv-zoom-label" id="wv-zoom-label"></span>
+                        <span class="wv-zoom-hint">Ctrl + scroll to zoom · scroll to move along the song</span>
+                    </div>
                     <div class="wv-lane" id="wv-lane"></div>
-                    <div class="wv-scale" id="wv-scale"><span></span><span></span></div>
-                    <div class="wv-help">Click a word to select it. Drag its left or right edge (or use − Shorter / + Longer) to change how long it lasts; pushing into the next word shortens that one. Drag a divider inside a word to move a syllable. Double-click a word (or ✂ Syllables) to split it into syllables.</div>
+                    <div class="wv-scale" id="wv-scale"></div>
+                    <div class="wv-help">Top track: lines; drag one to move the whole line. Bottom track: words; drag a word to move it, or grab its left or right edge to make it shorter or longer (pushing into the next word shortens that one). Nothing can overlap. Drag a divider inside a word to move a syllable; double-click a word (or ✂ Syllables) to split it.</div>
                     <div class="wv-chips" id="wv-chips"></div>
                     <div class="wv-hint">Click a word to hear it · drag a word, its edges or a syllable divider to retime it (snaps to neighbours and the playhead; hold <kbd>Alt</kbd> to stop snapping) · <kbd>←</kbd> <kbd>→</kbd> nudge the selection (<kbd>Alt</kbd> finer) · double-click a word or press <kbd>Enter</kbd> to split or merge its syllables · while playing, hold <kbd>F</kbd> for as long as each word is sung · <kbd>↑</kbd> <kbd>↓</kbd> previous / next line · <kbd>R</kbd> replay the line · <kbd>W</kbd> play the selected word · <kbd>L</kbd> loop the line · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo word edits</div>
                 </div>
@@ -5194,6 +5219,30 @@
         return html;
     }
 
+    // The strip is a song timeline, like a video editor's: lines on the top track, their words below,
+    // neighbouring lines included. wvView is the user's zoom and scroll ({ t0, span } in song seconds,
+    // latency offset included); null makes the view follow the focused line.
+    let wvView = null, wvViewNow = { t0: 0, span: 4 }, wvViewFocus = null, wvLaneSig = '', wvBlocks = new Map(), wvBlockList = [];
+    const WV_MIN_SPAN = 0.25, WV_MAX_SPAN = 600;
+    const wvStartAbs = (s) => s.time + (s.words && s.words.length ? Math.min(0, s.words[0].t) : 0);
+    const wvEndAbs = (s) => (s.words && s.words.length ? s.time + s.words[s.words.length - 1].e : s.time);
+    // How far a line's words may reach, relative to the line: up to the start of the next line's words.
+    function wvLineRoom(st) {
+        const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), next = timed[k + 1];
+        return { hi: (next ? wvStartAbs(next) : (audioEl.duration || 1e9)) - st.time };
+    }
+    // Words never sit on top of each other: an end that runs into the next word (or the next line) is
+    // trimmed back. Old AI results can carry such overlaps; returns whether anything changed.
+    function wvTidy(st) {
+        const ws = st.words; if (!ws || !ws.length) return false;
+        let changed = false;
+        for (let n = 0; n < ws.length; n++) {
+            const limit = n < ws.length - 1 ? ws[n + 1].t : wvLineRoom(st).hi;
+            if (ws[n].e > limit + 1e-6 && limit > ws[n].t) { wvRetime(ws[n], ws[n].t, limit); changed = true; }
+        }
+        return changed;
+    }
+
     function renderWordView() {
         if (!wordViewActive) return;
         const timed = wvTimed();
@@ -5202,36 +5251,42 @@
             wvEls.line.className = 'wv-line plain'; wvEls.line.textContent = '— no timed lines yet —';
             wvEls.prev.textContent = wvEls.next.textContent = ''; wvEls.badges.innerHTML = '';
             wvEls.lane.className = 'wv-lane hidden'; wvEls.lane.innerHTML = ''; wvEls.chips.innerHTML = '';
-            wvEls.scale.children[0].textContent = wvEls.scale.children[1].textContent = ''; wvSig = '';
+            wvEls.scale.innerHTML = ''; wvSig = ''; wvLaneSig = '';
             return;
         }
-        const pos = audioEl.currentTime || 0;
-        const active = leActiveAt(pos - wvOffset());
+        const pos = audioEl.currentTime || 0, off = wvOffset();
+        const active = leActiveAt(pos - off);
         if (!audioEl.paused && performance.now() > wvPinnedUntil && active >= 0) wvFocus = active;
         if (wvFocus === null || !timed.some(s => s.index === wvFocus)) wvFocus = active >= 0 ? active : timed[0].index;
         const k = timed.findIndex(s => s.index === wvFocus);
         const st = timed[k], nextSt = timed[k + 1];
         const words = st.words && st.words.length ? st.words : null;
-        const base = st.time + wvOffset();
-        const span = wvDrag ? wvDrag.span : Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
+        const base = st.time + off;
+        // The focused line's length (the loop and Fit use it).
+        wvSpan = Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
+        if (!wvDrag) {
+            if (!wvView) wvViewNow = { t0: base - wvSpan * 0.04, span: wvSpan * 1.08 };
+            else {
+                if (wvFocus !== wvViewFocus) { wvViewFocus = wvFocus; if (base < wvView.t0 || base > wvView.t0 + wvView.span * 0.9) wvView.t0 = base - wvView.span * 0.1; }
+                if (!audioEl.paused && (pos > wvView.t0 + wvView.span || pos < wvView.t0)) wvView.t0 = pos - wvView.span * 0.1;
+                wvViewNow = { t0: wvView.t0, span: wvView.span };
+            }
+        }
+        const { t0, span } = wvViewNow;
 
-        // Rebuild the DOM only when the line (or its words) changes; per frame only the fill moves.
-        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}${w.parts ? ':' + w.parts.map(p => `${p.t}-${p.e}`).join(';') : ''}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}|${st.wordsHand ? 1 : 0}|${st.wordsSource || ''}|${wvOffset()}|${currentFinePeaks() ? (vocalsOnlyActive ? 'v' : 'm') : '-'}|${span}|${wvSel && wvSel.idx === st.index ? `${wvSel.n}${wvSel.kind}${wvSel.j || ''}` : ''}`;
-        wvSpan = span;
+        // The focused line's text, badges and word chips: rebuilt only when that line changes.
+        const sig = `${st.index}|${st.time}|${lyricsLines[st.index]}|${words ? words.map(w => `${w.w}@${w.t}-${w.e}${w.parts ? ':' + w.parts.map(p => `${p.t}-${p.e}`).join(';') : ''}`).join(',') : ''}|${st.wordsEstimated ? 1 : 0}|${st.wordsHand ? 1 : 0}|${st.wordsSource || ''}`;
         if (sig !== wvSig) {
             wvSig = sig;
             wvEls.prev.textContent = k > 0 ? lyricsLines[timed[k - 1].index] : '';
             wvEls.next.textContent = nextSt ? lyricsLines[nextSt.index] : '';
-            wvEls.line.innerHTML = ''; wvEls.lane.innerHTML = ''; wvEls.chips.innerHTML = '';
+            wvEls.line.innerHTML = ''; wvEls.chips.innerHTML = '';
             wvUnits = [];
             if (!words) {
                 wvEls.line.className = 'wv-line plain'; wvEls.line.textContent = lyricsLines[st.index];
                 wvEls.badges.innerHTML = `<span class="wv-badge none">no word times on this line</span>`;
-                wvEls.lane.className = 'wv-lane hidden';
-                wvEls.scale.children[0].textContent = wvEls.scale.children[1].textContent = '';
             } else {
                 wvEls.line.className = 'wv-line';
-                wvEls.lane.className = 'wv-lane' + (st.wordsEstimated ? ' est' : '');
                 wvEls.badges.innerHTML = st.wordsEstimated
                     ? `<span class="wv-badge est">estimated — not heard clearly, words spaced evenly</span>`
                     : `<span class="wv-badge ok">${words.length} word${words.length === 1 ? '' : 's'} timed</span>`;
@@ -5240,7 +5295,6 @@
                     const seek = (e) => { e.stopPropagation(); wvSeek(base + w.t, true); };
                     const title = `${wvClock(st.time + w.t)} – ${wvClock(st.time + w.e)}`;
                     if (w.parts && w.parts.length) {
-                        // Pieces of a word (syllables): each fills at its own speed, so a held "daaay" fills slowly.
                         const wrap = document.createElement('span'); wrap.className = 'wv-word';
                         w.parts.forEach(part => {
                             const ps = document.createElement('span'); ps.className = 'wv-w wv-part'; ps.textContent = part.x;
@@ -5255,48 +5309,86 @@
                         wvEls.line.appendChild(sp); wvUnits.push({ el: sp, t: w.t, e: w.e });
                     }
                     if (n < words.length - 1) wvEls.line.appendChild(document.createTextNode(' '));
-                    const sel = wvSel && wvSel.idx === st.index && wvSel.n === n ? wvSel : null;
-                    const b = document.createElement('div'); b.className = 'wv-block' + (sel ? ' sel sel-' + sel.kind : ''); b.textContent = w.w; b.title = title;
-                    b.dataset.n = n;
-                    b.style.left = `${(w.t / span) * 100}%`; b.style.width = `${Math.max(0.6, ((w.e - w.t) / span) * 100)}%`;
-                    wvEls.lane.appendChild(b);
-                    (w.syl && w.syl.length > 1 ? w.syl.slice(1) : []).forEach((sy, j) => {      // syllable dividers
-                        const dv = document.createElement('div'); dv.className = 'wv-div' + (sel && sel.kind === 'syl' && sel.j === j + 1 ? ' sel' : '');
-                        dv.dataset.n = n; dv.dataset.j = j + 1; dv.style.left = `${(sy.t / span) * 100}%`;
-                        dv.title = `${w.syl[j].x} | ${sy.x} — drag to move`;
-                        wvEls.lane.appendChild(dv);
-                    });
                     const label = w.syl && w.syl.length > 1 ? w.syl.map(sy => sy.x).join('·') : w.w;
                     const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(label)}<span>${wvClock(st.time + w.t)}</span>`;
                     c.addEventListener('click', seek);
                     wvEls.chips.appendChild(c);
                 });
-                wvDrawWave(base, span);
-                const ph = document.createElement('div'); ph.className = 'wv-playhead'; wvEls.lane.appendChild(ph);
-                wvEls.scale.children[0].textContent = wvClock(st.time);
-                wvEls.scale.children[1].textContent = wvClock(st.time + span);
             }
         }
-        if (!words) return;
+
+        // The timeline: every line that shows in the view, as a clip with its words under it.
+        const visible = timed.filter((s, i) => {
+            const nx = timed[i + 1], a = wvStartAbs(s) + off;
+            const z = s.words && s.words.length ? wvEndAbs(s) + off : (nx ? nx.time + off : a + 4);
+            return z >= t0 && a <= t0 + span;
+        });
+        if (!wvDrag && visible.reduce((ch, s) => wvTidy(s) || ch, false)) saveCurrentTrackProgress();
+        const selKey = wvSel ? `${wvSel.idx}:${wvSel.n}${wvSel.kind}${wvSel.j || ''}` : '';
+        const laneSig = `${t0.toFixed(3)}|${span.toFixed(3)}|${off}|${currentFinePeaks() ? (vocalsOnlyActive ? 'v' : 'm') : '-'}|${selKey}|${wvFocus}|${wvEls.lane.clientWidth}|` +
+            visible.map(s => `${s.index}@${s.time}:${lyricsLines[s.index]}:${s.wordsEstimated ? 'e' : ''}:${s.words ? s.words.map(w => `${w.w}${w.t}-${w.e}${w.syl ? ';' + w.syl.map(y => y.t).join(',') : ''}`).join(',') : ''}`).join('/');
+        if (laneSig !== wvLaneSig) {
+            wvLaneSig = laneSig;
+            wvEls.lane.className = 'wv-lane'; wvEls.lane.innerHTML = '';
+            wvBlocks = new Map(); wvBlockList = [];
+            const X = (abs) => `${((abs - t0) / span) * 100}%`, W = (d) => `${(d / span) * 100}%`;
+            visible.forEach(s => {
+                const ws = s.words && s.words.length ? s.words : null, b0 = s.time + off, i = timed.indexOf(s), nx = timed[i + 1];
+                const a = wvStartAbs(s) + off, z = ws ? wvEndAbs(s) + off : (nx ? nx.time + off : a + 4);
+                const clip = document.createElement('div');
+                clip.className = 'wv-clip' + (s.index === wvFocus ? ' focus' : '') + (wvSel && wvSel.idx === s.index && wvSel.kind === 'line' ? ' sel' : '');
+                clip.dataset.idx = s.index; clip.style.left = X(a); clip.style.width = W(Math.max(0.05, z - a));
+                clip.textContent = lyricsLines[s.index];
+                clip.title = `${lyricsLines[s.index]} (${wvClock(s.time)}): drag to move the whole line`;
+                wvEls.lane.appendChild(clip);
+                (ws || []).forEach((w, n) => {
+                    const sel = wvSel && wvSel.idx === s.index && wvSel.n === n && wvSel.kind !== 'line' ? wvSel : null;
+                    const b = document.createElement('div');
+                    b.className = 'wv-block' + (s.index === wvFocus ? '' : ' other') + (s.wordsEstimated ? ' est' : '') + (sel ? ' sel sel-' + sel.kind : '');
+                    b.textContent = w.w;
+                    b.title = `${w.w}: ${wvClock(s.time + w.t)} – ${wvClock(s.time + w.e)} · drag the middle to move it, an edge to make it longer or shorter`;
+                    b.dataset.idx = s.index; b.dataset.n = n;
+                    b.style.left = X(b0 + w.t); b.style.width = W(Math.max(0, w.e - w.t));
+                    wvEls.lane.appendChild(b);
+                    wvBlocks.set(`${s.index}:${n}`, b); wvBlockList.push({ el: b, a: b0 + w.t, z: b0 + w.e });
+                    (w.syl && w.syl.length > 1 ? w.syl.slice(1) : []).forEach((sy, j) => {
+                        const dv = document.createElement('div'); dv.className = 'wv-div' + (sel && sel.kind === 'syl' && sel.j === j + 1 ? ' sel' : '');
+                        dv.dataset.idx = s.index; dv.dataset.n = n; dv.dataset.j = j + 1; dv.style.left = X(b0 + sy.t);
+                        dv.title = `${w.syl[j].x} | ${sy.x} — drag to move`;
+                        wvEls.lane.appendChild(dv);
+                    });
+                });
+            });
+            wvDrawWave(t0, span);
+            const ph = document.createElement('div'); ph.className = 'wv-playhead'; wvEls.lane.appendChild(ph);
+            // Ruler: about ten ticks, on round numbers of seconds.
+            const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find(x => span / x <= 12) || 300;
+            let ruler = '';
+            for (let t = Math.ceil(t0 / step) * step; t <= t0 + span + 1e-9; t += step)
+                ruler += `<span style="left:${((t - t0) / span) * 100}%">${wvClock(t - off)}</span>`;
+            wvEls.scale.innerHTML = ruler;
+            const zl = document.getElementById('wv-zoom-label');
+            if (zl) zl.textContent = wvView ? `Showing ${span < 10 ? span.toFixed(1) : Math.round(span)} s` : 'Fitted to the line';
+        }
         // Per-frame: fill each word as it is sung, light the current word, move the playhead.
         const rel = pos - base;
-        const blocks = wvEls.lane.querySelectorAll('.wv-block'), chips = wvEls.chips.querySelectorAll('.wv-chip');
+        const chips = wvEls.chips.querySelectorAll('.wv-chip');
         wvUnits.forEach(u => {
             const p = Math.min(1, Math.max(0, (rel - u.t) / Math.max(0.03, u.e - u.t)));
             u.el.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
         });
-        words.forEach((w, n) => {
-            const now = rel >= w.t && rel < w.e, done = rel >= w.e;
-            if (blocks[n]) { blocks[n].classList.toggle('now', now); blocks[n].classList.toggle('done', done && !now); }
-            if (chips[n]) chips[n].classList.toggle('now', now);
-        });
-        if (wvHold && wvHold.idx === st.index && blocks[wvHold.n]) {
-            const a = Math.max(0, wvHold.t), z = Math.max(a + WV_MIN, rel);
-            blocks[wvHold.n].style.left = `${(a / span) * 100}%`; blocks[wvHold.n].style.width = `${((z - a) / span) * 100}%`;
-            blocks[wvHold.n].classList.add('now');
+        wvBlockList.forEach(({ el, a, z }) => { const now = pos >= a && pos < z; el.classList.toggle('now', now); el.classList.toggle('done', pos >= z && !now); });
+        if (words) words.forEach((w, n) => { if (chips[n]) chips[n].classList.toggle('now', rel >= w.t && rel < w.e); });
+        if (wvHold) {
+            const hs = syncedData.find(s => s.index === wvHold.idx), hb = wvBlocks.get(`${wvHold.idx}:${wvHold.n}`);
+            if (hs && hb) {
+                const hb0 = hs.time + off, a = Math.max(0, wvHold.t), z = Math.max(a + WV_MIN, pos - hb0);
+                hb.style.left = `${((hb0 + a - t0) / span) * 100}%`; hb.style.width = `${((z - a) / span) * 100}%`;
+                hb.classList.add('now');
+            }
         }
         const ph = wvEls.lane.querySelector('.wv-playhead');
-        if (ph) { ph.style.display = rel >= 0 && rel <= span ? '' : 'none'; ph.style.left = `${Math.min(100, Math.max(0, (rel / span) * 100))}%`; }
+        if (ph) { ph.style.display = pos >= t0 && pos <= t0 + span ? '' : 'none'; ph.style.left = `${((pos - t0) / span) * 100}%`; }
     }
     // ── Word Editor: drag and nudge word times ──
     // A selection is one word (kind 'move'), its start or end edge, or the divider before syllable j.
@@ -5310,7 +5402,7 @@
     }
     function wvApply(st, sel, value, span) {
         const ws = st.words, w = ws[sel.n], prev = ws[sel.n - 1], next = ws[sel.n + 1], P = wvParts(w);
-        const lo = prev ? Math.min(prev.e, w.t) : Math.min(0, w.t), hi = next ? Math.max(next.t, w.e) : Math.max(span, w.e);
+        const lo = prev ? Math.min(prev.e, w.t) : Math.min(0, w.t), hi = next ? Math.max(next.t, w.e) : Math.max(wvLineRoom(st).hi, w.e);
         const pP = prev && wvParts(prev), nP = next && wvParts(next);
         const loEdge = prev ? Math.min((pP ? pP[pP.length - 1].t : prev.t) + WV_MIN, w.t) : lo;
         const hiEdge = next ? Math.max((nP ? nP[0].e : next.e) - WV_MIN, w.e) : hi;
@@ -5342,34 +5434,67 @@
     }
     function wvHit(e) {
         const dv = e.target.closest('.wv-div');
-        if (dv) return { n: +dv.dataset.n, kind: 'syl', j: +dv.dataset.j };
+        if (dv) return { idx: +dv.dataset.idx, n: +dv.dataset.n, kind: 'syl', j: +dv.dataset.j };
+        const clip = e.target.closest('.wv-clip');
+        if (clip) return { idx: +clip.dataset.idx, kind: 'line' };
         const b = e.target.closest('.wv-block'); if (!b) return null;
-        const r = b.getBoundingClientRect(), edge = Math.min(6, r.width / 4);
-        return { n: +b.dataset.n, kind: e.clientX - r.left < edge ? 'start' : r.right - e.clientX < edge ? 'end' : 'move' };
+        // Edges are grab handles, wide enough to hit (a third of a short word, up to 10 px).
+        const r = b.getBoundingClientRect(), edge = Math.min(10, Math.max(4, r.width / 3));
+        return { idx: +b.dataset.idx, n: +b.dataset.n, kind: e.clientX - r.left < edge ? 'start' : r.right - e.clientX < edge ? 'end' : 'move' };
     }
+    // Moves a whole line (its words go with it), between the end of the line before and the start of the next.
+    function wvMoveLine(st, value) {
+        const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), prev = timed[k - 1], next = timed[k + 1];
+        const a = wvStartAbs(st) - st.time, z = wvEndAbs(st) - st.time;
+        const lo = prev ? wvEndAbs(prev) - a : 0, hi = next ? wvStartAbs(next) - z : Infinity;
+        st.time = wvR(Math.min(Math.max(value, Math.min(lo, st.time)), Math.max(hi, st.time)));
+    }
+    function wvZoom(factor, anchor) {
+        const v = wvView || { ...wvViewNow };
+        const ns = Math.min(WV_MAX_SPAN, Math.max(WV_MIN_SPAN, v.span * factor));
+        const at = anchor === undefined ? ((audioEl.currentTime || 0) >= v.t0 && (audioEl.currentTime || 0) <= v.t0 + v.span ? audioEl.currentTime : v.t0 + v.span / 2) : anchor;
+        wvView = { t0: at - ((at - v.t0) / v.span) * ns, span: ns }; wvViewFocus = wvFocus;
+        renderWordView();
+    }
+    wvEls.lane.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const r = wvEls.lane.getBoundingClientRect(), v = wvView || { ...wvViewNow };
+        if (e.ctrlKey || e.metaKey) { wvZoom(Math.exp(e.deltaY * 0.002), v.t0 + ((e.clientX - r.left) / r.width) * v.span); return; }
+        const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        wvView = { t0: v.t0 + (d / r.width) * v.span, span: v.span }; wvViewFocus = wvFocus;
+        wvPinnedUntil = performance.now() + 1500;
+        renderWordView();
+    }, { passive: false });
+    document.getElementById('wv-zoom-in').addEventListener('click', () => wvZoom(1 / 1.6));
+    document.getElementById('wv-zoom-out').addEventListener('click', () => wvZoom(1.6));
+    document.getElementById('wv-zoom-fit').addEventListener('click', () => { wvView = null; renderWordView(); });
     wvEls.lane.addEventListener('pointermove', (e) => {
         if (wvDrag) {
-            const st = wvFocusStamp(); if (!st) return;
+            const st = syncedData.find(s => s.index === wvDrag.sel.idx); if (!st) return;
             if (!wvDrag.moved && Math.abs(e.clientX - wvDrag.x0) > 3) { wvDrag.moved = true; wvRecord(st); }
             if (!wvDrag.moved) return;
-            const pxPerSec = wvDrag.width / wvDrag.span;
+            const pxPerSec = wvDrag.width / wvDrag.view.span;
             let v = wvDrag.v0 + (e.clientX - wvDrag.x0) / pxPerSec;
-            if (!e.altKey) v = wvSnap(st, wvDrag.sel, v, pxPerSec, (audioEl.currentTime || 0) - (st.time + wvOffset()));
-            wvApply(st, wvDrag.sel, v, wvDrag.span);
+            if (wvDrag.sel.kind === 'line') wvMoveLine(st, v);
+            else {
+                if (!e.altKey) v = wvSnap(st, wvDrag.sel, v, pxPerSec, (audioEl.currentTime || 0) - (st.time + wvOffset()));
+                wvApply(st, wvDrag.sel, v, wvSpan);
+            }
             wvPinnedUntil = performance.now() + 900;
             renderWordView();
             return;
         }
         const h = wvHit(e);
-        wvEls.lane.style.cursor = !h ? '' : h.kind === 'move' ? 'grab' : 'ew-resize';
+        wvEls.lane.style.cursor = !h ? '' : h.kind === 'move' || h.kind === 'line' ? 'grab' : 'ew-resize';
     });
     wvEls.lane.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
-        const st = wvFocusStamp(); if (!st) return;
         const h = wvHit(e), rect = wvEls.lane.getBoundingClientRect();
-        if (!h) { wvSel = null; wvSeek(st.time + wvOffset() + ((e.clientX - rect.left) / rect.width) * wvSpan, false); return; }
-        wvSel = { idx: st.index, ...h };
-        wvDrag = { sel: wvSel, x0: e.clientX, v0: wvValueOf(st.words[h.n], h), span: wvSpan, width: rect.width, moved: false };
+        if (!h) { wvSel = null; wvSeek(wvViewNow.t0 + ((e.clientX - rect.left) / rect.width) * wvViewNow.span, false); return; }
+        const st = syncedData.find(s => s.index === h.idx); if (!st) return;
+        if (wvFocus !== h.idx) { wvFocus = h.idx; wvViewFocus = h.idx; }
+        wvSel = { ...h };
+        wvDrag = { sel: wvSel, x0: e.clientX, v0: h.kind === 'line' ? st.time : wvValueOf(st.words[h.n], h), view: { ...wvViewNow }, width: rect.width, moved: false };
         wvEls.lane.setPointerCapture(e.pointerId);
         wvPinnedUntil = performance.now() + 900;
         wvEls.view.focus({ preventScroll: true });
@@ -5379,7 +5504,8 @@
         if (!wvDrag) return;
         const d = wvDrag; wvDrag = null;
         const st = wvFocusStamp();
-        if (d.moved) { if (st) wvSettle(st); saveCurrentTrackProgress(); }
+        if (d.moved) { if (st) { if (d.sel.kind === 'line') histSettle(); else wvSettle(st); } saveCurrentTrackProgress(); }
+        else if (st && d.sel.kind === 'line') wvSeek(st.time + wvOffset(), true);
         else if (st) { const w = st.words[d.sel.n]; wvSeek(st.time + wvOffset() + (d.sel.kind === 'end' ? w.t : wvValueOf(w, d.sel)), true); }
         renderWordView();
     };
@@ -5501,11 +5627,13 @@
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wvCloseSylEdit(false); }
     });
     wvSylEdit.addEventListener('blur', () => wvCloseSylEdit(false));
-    wvEls.lane.addEventListener('dblclick', (e) => { if (wvHit(e)) wvEditSyllables(); });
+    wvEls.lane.addEventListener('dblclick', (e) => { const h = wvHit(e); if (h && h.kind !== 'line') wvEditSyllables(); });
     wvEls.lane.addEventListener('contextmenu', (e) => {
-        const h = wvHit(e), st = wvFocusStamp();
-        if (!h || !st) return;
+        const h = wvHit(e);
+        if (!h || h.kind === 'line') return;
+        const st = syncedData.find(s => s.index === h.idx); if (!st) return;
         e.preventDefault();
+        wvFocus = h.idx; wvViewFocus = h.idx;
         wvSel = { idx: st.index, n: h.n, kind: 'move' }; renderWordView();
         const click = (id, mods = {}) => () => document.getElementById(id).dispatchEvent(new MouseEvent('click', { bubbles: true, ...mods }));
         popMenu(e.clientX, e.clientY, [
