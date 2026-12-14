@@ -1859,7 +1859,7 @@
                     <div class="wv-flyout hidden" id="wv-help-flyout" role="dialog" aria-label="Word Editor help">
                         <h4>Timeline</h4>
                         <ul>
-                            <li><b>Top track</b>: lines. Drag one to move it; drag its left or right edge to stretch or squeeze it.</li>
+                            <li><b>Top track</b>: lines. Drag one to move it; drag its left or right edge to make it shorter or longer (only the word at that edge changes).</li>
                             <li><b>Bottom track</b>: words. Click to hear one, drag to move it, drag an edge to make it shorter or longer.</li>
                             <li>Words snap to their neighbours and the playhead; hold <kbd>Alt</kbd> while dragging to stop snapping. Nothing can overlap.</li>
                             <li><b>Right-click</b> empty space to add a word there; right-click a word to add one after it or delete it.</li>
@@ -5372,7 +5372,7 @@
                 clip.className = 'wv-clip' + (s.index === wvFocus ? ' focus' : '') + (wvSel && wvSel.idx === s.index && wvLineKind(wvSel.kind) ? ' sel' : '');
                 clip.dataset.idx = s.index; clip.style.left = X(a); clip.style.width = W(Math.max(0.05, z - a));
                 clip.textContent = lyricsLines[s.index];
-                clip.title = `${lyricsLines[s.index]} (${wvClock(s.time)}): drag the middle to move the whole line, an edge to stretch or squeeze it`;
+                clip.title = `${lyricsLines[s.index]} (${wvClock(s.time)}): drag the middle to move the whole line, an edge to make it shorter or longer`;
                 wvEls.lane.appendChild(clip);
                 (ws || []).forEach((w, n) => {
                     const sel = wvSel && wvSel.idx === s.index && wvSel.n === n && !wvLineKind(wvSel.kind) ? wvSel : null;
@@ -5486,28 +5486,39 @@
         st.time = wvR(Math.min(Math.max(value, Math.min(lo, st.time)), Math.max(hi, st.time)));
     }
     const wvLineKind = (k) => k === 'line' || k === 'lstart' || k === 'lend';
-    // Stretches or squeezes a whole line from one edge: every word (and syllable) is scaled with it,
-    // so the rhythm inside the line is kept. orig is the line as it was when the drag began.
+    // Crops or extends a line from one edge, like trimming a clip: only the words at that edge change.
+    // Shrinking cuts the edge word down; past it, the words are pushed together at their shortest
+    // (WV_MIN each), never inside each other. Growing lengthens the edge word. Neighbouring lines never
+    // move: the edge stops where they begin. orig is the line as it was when the drag began.
     function wvResizeLine(st, orig, edge, value) {
         const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), prev = timed[k - 1], next = timed[k + 1];
+        const prevEnd = prev ? wvEndAbs(prev) : 0, nextStart = next ? wvStartAbs(next) : (audioEl.duration || 1e9);
         if (!orig.words || !orig.words.length) {   // no words: only the start (the line's time) can move
-            if (edge === 'lstart') st.time = wvR(Math.min(Math.max(value, prev ? wvEndAbs(prev) : 0), next ? wvStartAbs(next) - 0.05 : Infinity));
+            if (edge === 'lstart') st.time = wvR(Math.min(Math.max(value, prevEnd), next ? nextStart - 0.05 : Infinity));
             return;
         }
-        const oa = orig.time + Math.min(0, orig.words[0].t), oz = orig.time + orig.words[orig.words.length - 1].e;
-        const minLen = WV_MIN * orig.words.length;
-        let a = oa, z = oz;
-        if (edge === 'lstart') a = Math.min(Math.max(value, Math.min(prev ? wvEndAbs(prev) : 0, oa)), oz - minLen);
-        else z = Math.max(Math.min(value, Math.max(next ? wvStartAbs(next) : (audioEl.duration || 1e9), oz)), oa + minLen);
-        const f = (z - a) / Math.max(0.01, oz - oa), map = (abs) => a + (abs - oa) * f;
-        st.time = wvR(map(orig.time));
-        const conv = (rel) => wvR(map(orig.time + rel) - st.time);
-        st.words = orig.words.map(w => {
-            const c = JSON.parse(JSON.stringify(w));
-            c.t = conv(w.t); c.e = conv(w.e);
-            for (const key of ['parts', 'syl']) if (w[key]) c[key] = w[key].map(q => ({ ...q, t: conv(q.t), e: conv(q.e) }));
-            return c;
-        });
+        const T = orig.time, n = orig.words.length, m = WV_MIN;
+        const A = orig.words.map(w => T + w.t), Z = orig.words.map(w => T + w.e), t = [], e = [];
+        if (edge === 'lend') {
+            const end = Math.min(Math.max(value, A[0] + n * m), Math.max(nextStart, Z[n - 1]));
+            let limit = end;
+            for (let i = n - 1; i >= 0; i--) {
+                e[i] = i === n - 1 ? end : Math.min(Z[i], limit);
+                t[i] = Math.min(A[i], e[i] - m);
+                limit = t[i];
+            }
+        } else {
+            const start = Math.max(Math.min(value, Z[n - 1] - n * m), Math.min(prevEnd, A[0]));
+            let limit = start;
+            for (let i = 0; i < n; i++) {
+                t[i] = i === 0 ? start : Math.max(A[i], limit);
+                e[i] = Math.max(Z[i], t[i] + m);
+                limit = e[i];
+            }
+        }
+        // The line's time moves with its first word, so the line still starts where it is sung.
+        st.time = wvR(T + (t[0] - A[0]));
+        st.words = orig.words.map((w, i) => { const c = JSON.parse(JSON.stringify(w)); wvRetime(c, t[i] - st.time, e[i] - st.time); return c; });
     }
     function wvZoom(factor, anchor) {
         const v = wvView || { ...wvViewNow };
