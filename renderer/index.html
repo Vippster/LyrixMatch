@@ -5483,11 +5483,24 @@
     // is moved after it; an end that runs into the next word (or the next line) is trimmed back, or, if
     // that would leave nothing, the next word is pushed later instead. Runs after every edit (on the
     // next draw) and cleans old AI results; returns whether anything changed.
+    // Syllables squeezed to (almost) nothing, with their marker on the word's edge (older AI results),
+    // get a fair share inside the word: at least half an even share each.
+    function wvSpreadParts(w) {
+        const P = wvParts(w), len = w.e - w.t;
+        if (!P || len <= 0 || !P.some(p => p.e - p.t < WV_MIN)) return false;
+        const n = P.length, least = Math.min(Math.max(0.03, 0.5 * len / n), len / n), edges = [w.t, ...P.slice(1).map(p => p.t), w.e];
+        for (let j = 1; j < n; j++) edges[j] = Math.max(edges[j], edges[j - 1] + least);
+        for (let j = n - 1; j > 0; j--) edges[j] = Math.min(edges[j], edges[j + 1] - least);
+        P.forEach((p, j) => { p.t = wvR(edges[j]); p.e = wvR(edges[j + 1]); });
+        w.syl = P.map(p => ({ ...p }));
+        return true;
+    }
     function wvTidy(st) {
         const ws = st.words; if (!ws || !ws.length) return false;
         let changed = false;
         for (let n = 0; n < ws.length; n++) {
             const w = ws[n], prev = ws[n - 1], next = ws[n + 1];
+            if (wvSpreadParts(w)) changed = true;
             if (prev && w.t < prev.e - 1e-6) { wvRetime(w, prev.e, Math.max(w.e, prev.e + WV_MIN)); changed = true; }
             const limit = next ? next.t : wvLineRoom(st).hi;
             if (w.e <= limit + 1e-6) continue;
@@ -5886,7 +5899,8 @@
         const xs = text.split('|').map(x => x.trim());
         if (xs.some(x => !x) || xs.join('') !== w.w) return false;
         let old = wvParts(w) || [];
-        if (old.map(p => p.x).join('') !== w.w) old = [{ x: w.w, t: w.t, e: w.e }];
+        // syllables squeezed to nothing would drag new splits onto the word's edge: split by letters then
+        if (old.map(p => p.x).join('') !== w.w || old.some(p => p.e - p.t < WV_MIN)) old = [{ x: w.w, t: w.t, e: w.e }];
         const at = (c) => {   // time at letter c of the word
             let s = 0;
             for (const p of old) {

@@ -469,6 +469,7 @@ def widen_short_words(lines, spans, min_len=MIN_WORD, share=WORD_SHARE, cap=MAX_
 
 MIN_OVERLAP = 0.5    # the syllable pass must put a word at least half on top of where pass 1 did
 MIN_SYLLABLE = 0.03  # shortest syllable kept (seconds)
+SYL_SHARE = 0.5      # and no syllable under half of an even share of its word
 
 
 def _clean_unit(text):
@@ -499,14 +500,23 @@ def _boundaries(w0, w1, unit_times):
     if any(b < a for a, b in zip(starts, starts[1:])):
         return None
     inner = starts[1:]
-    if all(w0 + MIN_SYLLABLE <= b <= w1 - MIN_SYLLABLE for b in inner):
-        return inner
-    # The syllable pass placed the word a little differently: keep its proportions, inside pass 1's span.
-    u0, u1 = unit_times[0][0], max(e for _, e in unit_times)
-    overlap = min(u1, w1) - max(u0, w0)
-    if u1 - u0 <= 0 or w1 - w0 <= 0 or overlap < MIN_OVERLAP * (w1 - w0):
-        return None
-    return [w0 + (b - u0) / (u1 - u0) * (w1 - w0) for b in inner]
+    if not all(w0 + MIN_SYLLABLE <= b <= w1 - MIN_SYLLABLE for b in inner):
+        # The syllable pass placed the word a little differently: keep its proportions, inside pass 1's span.
+        u0, u1 = unit_times[0][0], max(e for _, e in unit_times)
+        overlap = min(u1, w1) - max(u0, w0)
+        if u1 - u0 <= 0 or w1 - w0 <= 0 or overlap < MIN_OVERLAP * (w1 - w0):
+            return None
+        inner = [w0 + (b - u0) / (u1 - u0) * (w1 - w0) for b in inner]
+    # The aligner often runs out at a word's end and leaves the last syllable with (almost) no time,
+    # so its marker sits on the word's end: give every syllable a fair minimum, inside the word.
+    n = len(inner) + 1
+    least = min(max(MIN_SYLLABLE, SYL_SHARE * (w1 - w0) / n), (w1 - w0) / n)
+    edges = [w0] + list(inner) + [w1]
+    for j in range(1, n):
+        edges[j] = max(edges[j], edges[j - 1] + least)
+    for j in range(n - 1, 0, -1):
+        edges[j] = min(edges[j], edges[j + 1] - least)
+    return edges[1:-1]
 
 
 def add_syllables(model, result, slots, samples, offset=0.0, language='English', cmu=None, progress=None, batch=BATCH):

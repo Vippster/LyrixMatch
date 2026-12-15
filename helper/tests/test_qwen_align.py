@@ -204,6 +204,13 @@ class BoundaryTests(unittest.TestCase):
     def test_out_of_order_is_rejected(self):
         self.assertIsNone(qwen_align._boundaries(10.0, 11.0, [(10.6, 10.8), (10.2, 10.5)]))
 
+    def test_boundaries_keep_the_last_syllable_inside_the_word(self):
+        # "fum·b·ling": the aligner left "ling" no time, so its marker sat on the word's end
+        inner = qwen_align._boundaries(1.9, 2.99, [(1.9, 2.4), (2.44, 2.99), (2.99, 2.99)])
+        edges = [1.9] + inner + [2.99]
+        for a, b in zip(edges, edges[1:]):
+            self.assertGreaterEqual(round(b - a, 6), round(0.5 * 1.09 / 3, 6))
+
 
 class StubbedHelper(unittest.TestCase):
     """Audio decoding, the model loader and the helper's output stubbed out."""
