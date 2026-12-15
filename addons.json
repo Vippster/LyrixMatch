@@ -1,5 +1,5 @@
 {
- "version": "2.2.0",
+ "version": "2.5.0",
  "packs": {
   "line": {
    "title": "Line timing",
@@ -26,9 +26,9 @@
    "variant": "cpu",
    "zip": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.2.0/lyrixmatch-ai-runtime-cpu.zip",
-     "size": 241617488,
-     "sha256": "78fed38ebf4b83165bb98836bdbb047744d99ff32a46109dbbadce37e042ca5b"
+     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.5.0/lyrixmatch-ai-runtime-cpu.zip",
+     "size": 241617515,
+     "sha256": "5b7e69cd8127a33d9f96ca1a80a183d9107438cdee1dadab2b20cde25cbf8243"
     }
    ],
    "wheels": [
@@ -65,9 +65,9 @@
    "variant": "nvidia",
    "zip": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.2.0/lyrixmatch-ai-runtime-nvidia.zip",
-     "size": 241618572,
-     "sha256": "c236d56cabd2f319033113fe0db73da8b8cf75c8177506bdb0a4d20460a96edc"
+     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.5.0/lyrixmatch-ai-runtime-nvidia.zip",
+     "size": 241619564,
+     "sha256": "bd24c72dd4717c39bd632163cccb02e4ece02fc7daeb854bf0ef6e3c4d3ed93e"
     }
    ],
    "wheels": [
