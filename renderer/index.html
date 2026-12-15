@@ -577,9 +577,17 @@
         .wv-lane.hidden { display: none; }
         .wv-block {
             position: absolute; height: 32px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-            font-size: 0.68em; color: rgba(255,255,255,0.75); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px;
-            line-height: 30px; box-sizing: border-box; cursor: pointer;
+            color: rgba(255,255,255,0.85); overflow: hidden; white-space: nowrap; padding: 0;
+            box-sizing: border-box; cursor: pointer;
         }
+        /* labels sit between the edge grips (7 px each side) and the syllable dividers */
+        .wv-lbl { position: absolute; top: 0; bottom: 0; box-sizing: border-box; padding: 0 7px; font-size: 14px; font-weight: 600; line-height: 30px;
+            text-align: center; overflow: hidden; white-space: nowrap; pointer-events: none; }
+        .wv-lbl.after-div { padding-left: 4px; } .wv-lbl.before-div { padding-right: 4px; }
+        .wv-lbl.tight { text-overflow: ellipsis; padding: 0 2px; }
+        .wv-lbl.gone { color: transparent; }
+        .wv-block.narrow .wv-lbl { padding: 0 2px; }
+        .wv-block.narrow::before, .wv-block.narrow::after { display: none; }
         .wv-block.done { background: rgba(221,95,141,0.25); border-color: rgba(221,95,141,0.55); color: #fff; }
         .wv-block.now { background: var(--accent-color); border-color: var(--accent-color); color: #000; font-weight: 700; }
         .wv-lane.est .wv-block { border-style: dashed; }
@@ -3213,6 +3221,7 @@
             </div>
         `;
         item.trackFileObject = file;
+        prefetchPeaks(file);
         item.trackFileHandle = fileHandle;
         if (settings.collapseSetupCardsByDefault) item.classList.add('collapsed');
         const headerEl = item.querySelector('.batch-item-header');
@@ -5511,6 +5520,25 @@
         return changed;
     }
 
+    // Word and syllable labels shrink to fit their section (down to 9 px), then end in "…";
+    // a section too narrow for even a letter shows no text, and tiny words lose their grips.
+    function wvFitLabels() {
+        wvEls.lane.querySelectorAll('.wv-block').forEach(b => b.classList.toggle('narrow', b.clientWidth < 26));
+        const labels = [...wvEls.lane.querySelectorAll('.wv-lbl')];
+        labels.forEach(l => { l.style.fontSize = ''; l.classList.remove('tight', 'gone'); });
+        const sizes = labels.map(l => [l.clientWidth, l.scrollWidth]);   // one layout pass for all of them
+        labels.forEach((l, i) => {
+            const [cw, sw] = sizes[i];
+            if (cw < 7) { l.classList.add('gone'); return; }
+            if (sw <= cw + 0.5) return;
+            const px = Math.floor(14 * cw / sw);
+            if (px >= 9) l.style.fontSize = px + 'px';
+            else { l.style.fontSize = '9px'; l.classList.add('tight'); }
+        });
+        // padding doesn't shrink with the text: anything still too wide ends in "…"
+        labels.filter(l => l.style.fontSize && l.scrollWidth > l.clientWidth + 0.5).forEach(l => l.classList.add('tight'));
+    }
+
     function renderWordView() {
         if (!wordViewActive) return;
         const timed = wvTimed();
@@ -5578,8 +5606,7 @@
                         wvEls.line.appendChild(sp); wvUnits.push({ el: sp, t: w.t, e: w.e });
                     }
                     if (n < words.length - 1) wvEls.line.appendChild(document.createTextNode(' '));
-                    const label = w.syl && w.syl.length > 1 ? w.syl.map(sy => sy.x).join('·') : w.w;
-                    const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(label)}<span>${wvClock(st.time + w.t)}</span>`;
+                    const c = document.createElement('span'); c.className = 'wv-chip'; c.innerHTML = `${escapeHtmlForWv(w.w)}<span>${wvClock(st.time + w.t)}</span>`;
                     c.addEventListener('click', seek);
                     wvEls.chips.appendChild(c);
                 });
@@ -5614,7 +5641,14 @@
                     const sel = wvSel && wvSel.idx === s.index && wvSel.n === n && !wvLineKind(wvSel.kind) ? wvSel : null;
                     const b = document.createElement('div');
                     b.className = 'wv-block' + (s.index === wvFocus ? '' : ' other') + (s.wordsEstimated ? ' est' : '') + (sel ? ' sel sel-' + sel.kind : '');
-                    b.textContent = w.w;
+                    // The word's text, or each syllable in its own section ("or" | "gan"), between the edge grips.
+                    const len = Math.max(0.001, w.e - w.t), parts = w.syl && w.syl.length > 1 ? w.syl : [{ x: w.w, t: w.t, e: w.e }];
+                    parts.forEach((p, j) => {
+                        const lb = document.createElement('span'); lb.className = 'wv-lbl' + (j ? ' after-div' : '') + (j < parts.length - 1 ? ' before-div' : '');
+                        lb.textContent = p.x;
+                        lb.style.left = `${((p.t - w.t) / len) * 100}%`; lb.style.width = `${(Math.max(0, p.e - p.t) / len) * 100}%`;
+                        b.appendChild(lb);
+                    });
                     b.title = `${w.w}: ${wvClock(s.time + w.t)} – ${wvClock(s.time + w.e)} · drag the middle to move it, an edge to make it longer or shorter`;
                     b.dataset.idx = s.index; b.dataset.n = n;
                     b.style.left = X(b0 + w.t); b.style.width = W(Math.max(0, w.e - w.t));
@@ -5628,6 +5662,7 @@
                     });
                 });
             });
+            wvFitLabels();
             wvDrawWave(t0, span);
             const ph = document.createElement('div'); ph.className = 'wv-playhead'; wvEls.lane.appendChild(ph);
             // Ruler: about ten ticks, on round numbers of seconds.
@@ -6446,6 +6481,16 @@
         const buf = await ctx.decodeAudioData(arrayBuffer);
         return { peaks: computePeaks(buf), fine: computeFinePeaks(buf) };
     }
+    // Songs added in Setup are drawn in the background, one at a time, so both waveforms are ready
+    // when syncing starts instead of being worked out then.
+    const prePeaks = new WeakMap();   // File -> promise of { peaks, fine }
+    let prePeakChain = Promise.resolve();
+    function prefetchPeaks(file) {
+        if (!file || prePeaks.has(file)) return;
+        const job = prePeakChain.then(async () => decodeToPeaks(await file.arrayBuffer()));
+        prePeakChain = job.catch(() => {});
+        prePeaks.set(file, job);
+    }
     function ensurePeaks(track, kind) {
         if (!track) return;
         const field = kind === 'vocals' ? '_vocalPeaks' : '_peaks';
@@ -6456,7 +6501,13 @@
         const job = (async () => {
             let ab;
             if (kind === 'vocals') { if (!track.vocalsBlobUrl) return; ab = await (await fetch(track.vocalsBlobUrl)).arrayBuffer(); }
-            else { if (!track.file) return; ab = await track.file.arrayBuffer(); }
+            else {
+                if (!track.file) return;
+                const pre = prePeaks.get(track.file);
+                const got = pre && await pre.catch(() => null);
+                if (got) { track[field] = got.peaks; track[field + 'Fine'] = got.fine; return; }
+                ab = await track.file.arrayBuffer();
+            }
             const got = await decodeToPeaks(ab);
             track[field] = got.peaks; track[field + 'Fine'] = got.fine;
         })().catch((err) => { track[field + 'Failed'] = true; console.warn('waveform decode failed', err); })
@@ -8038,6 +8089,8 @@
         const timeMoved = await realignLine(index, { quiet: true });
         const st = syncedData.find(s => s.index === index);
         if (!st) { showToast('Could not hear that line clearly, so it was left as it was. Give it a rough time first.', 'warning', 8000); return; }
+        // The words the listening pass just heard (it only sets them when it was sure of the line).
+        const listened = timeMoved && st.words && st.words.length ? JSON.parse(JSON.stringify(st.words)) : null;
         const timed = wvTimed(), k = timed.findIndex(s => s.index === index), next = timed[k + 1];
         const lines = [{ index, time: st.time, text: lyricsLines[index] }, ...(next ? [{ index: next.index, time: next.time, text: lyricsLines[next.index] }] : [])];
         fillWordsBusy = true; setAlignBusy('fill');
@@ -8046,7 +8099,13 @@
         finally { fillWordsBusy = false; clearAlignBusy(); wvRealignBtn.textContent = WV_REALIGN_LABEL; }
         const r = res && res.ok && res.lines.find(x => x.index === index);
         if (batchTracks[currentTrackIndex] !== track || !st || st.time !== lines[0].time) { showToast('The line changed while listening, so the new word times were not used.', 'warning', 8000); return; }
-        if (r && r.words && r.words.length) {
+        // The word aligner is forced to place every word, even in a mumbled line. When it could not
+        // hear them, or disagrees widely with what the listening pass heard, keep the listening result.
+        const drift = listened && r && r.words && r.words.length === listened.length
+            ? r.words.reduce((sum, w, n) => sum + Math.abs(w.t - listened[n].t), 0) / listened.length : 0;
+        const keptListened = !!(listened && r && r.words && r.words.length && (r.estimated || drift > 0.3));
+        if (keptListened) { st.words = listened; wvTidy(st); saveCurrentTrackProgress(); }
+        else if (r && r.words && r.words.length) {
             if (!timeMoved) histRecord();   // a moved time already recorded the undo step
             st.words = r.words; delete st.lineEnd; delete st.wordsHand; delete st.wordsSource;
             if (r.estimated) st.wordsEstimated = true; else delete st.wordsEstimated;
@@ -8057,6 +8116,7 @@
         if (wordViewActive) renderWordView();
         const changed = JSON.stringify(syncedData.find(s => s.index === index) || null) !== before;
         if (!res || !res.ok) showToast(res && res.code === 'cancelled' ? 'Re-align cancelled.' : `Re-aligning the words failed: ${res ? res.error : 'no answer'}`, res && res.code === 'cancelled' ? 'info' : 'error', 8000);
+        else if (keptListened) showToast(`Line ${index + 1} re-aligned from what the AI heard; the word aligner was not sure of this line, so its result was not used. Ctrl+Z undoes it.`, 'success', 9000);
         else if (!changed) showToast('The AI heard this line the same way, so nothing changed.', 'info', 6000);
         else showToast(`Line ${index + 1} re-aligned${timeMoved ? ' (its time and words)' : ' (its words; the line time was already right)'}${r && r.estimated ? '. Its words could not be heard clearly, so they were spaced evenly and the line flagged' : ''}. Ctrl+Z undoes it.`, 'success', 9000);
     }
@@ -9496,6 +9556,9 @@
             if (filePath) openProjectFromPath(filePath);
         });
         window.lyrix.onOpenRecentProjectRequested((filePath) => openProjectFromPath(filePath));
+        // Asked by the main process when the window closes: is there work that is not in a project file?
+        window.lyrixProjectState = () => ({ work: hasAnyTracksToSave(), saved: !!currentProjectPath });
+        window.lyrixSaveBeforeClose = async () => { await saveProjectAs(); return !!currentProjectPath; };
     }
 
     // ── Startup resume (Electron only — needs real file paths) ─────────────
@@ -9519,6 +9582,7 @@
                 const f = input.files[0];
                 if (!f) return;
                 block.trackFileObject = f;
+                prefetchPeaks(f);
                 block.dataset.audioFilename = f.name;
                 // A plain <input type="file">'s File object carries no path
                 // info on its own — this was the actual bug: relinking set
@@ -10073,6 +10137,33 @@
     updateExportButtonLabelContext();
 
     // ── PUBLISH TO LRCLIB ─────────────────────────────────────────────────────
+    // Word timing goes up as a Lyricsfile (LRCLIB's YAML format: lines with start_ms/end_ms and
+    // lines[].words), which LRCLIB marks as word-synced. It also carries the plain text, as LRCLIB
+    // ignores plainLyrics/syncedLyrics when one is sent. Returns '' when no line has word times.
+    // Strings are written as JSON strings, which YAML reads the same way.
+    function buildLyricsfile(track, duration) {
+        const off = parseFloat(globalOffsetSelector.value) || 0, ms = (sec) => Math.max(0, Math.round((sec + off) * 1000));
+        const rows = track.rawLyrics.split(/\r?\n/).map(l => l.trim());
+        const stamps = (track.syncedData || []).filter(s => Number.isFinite(s.time) && isSyncLine(rows[s.index])).sort((a, b) => a.time - b.time);
+        if (!stamps.some(s => s.words && s.words.length)) return '';
+        const q = (x) => JSON.stringify(String(x));
+        const out = ['version: "1.0"', 'metadata:', `  title: ${q(track.title || '')}`, `  artist: ${q(track.artist || '')}`];
+        if (track.album) out.push(`  album: ${q(track.album)}`);
+        if (duration > 0) out.push(`  duration_ms: ${Math.round(duration * 1000)}`);
+        out.push('lines:');
+        stamps.forEach((st, k) => {
+            const next = stamps[k + 1], ws = st.words && st.words.length ? st.words : null;
+            const end = ws ? st.time + ws[ws.length - 1].e : next ? next.time : null;
+            out.push(`  - text: ${q(rows[st.index])}`, `    start_ms: ${ms(st.time)}`);
+            if (end != null) out.push(`    end_ms: ${Math.max(ms(st.time), ms(end))}`);
+            if (!ws) return;
+            out.push('    words:');
+            ws.forEach((w, n) => out.push(`      - text: ${q(w.w + (n < ws.length - 1 ? ' ' : ''))}`, `        start_ms: ${ms(st.time + w.t)}`, `        end_ms: ${ms(st.time + Math.max(w.e, w.t))}`));
+        });
+        const plain = rows.filter(isSyncLine);
+        out.push(plain.length ? 'plain: |' : "plain: ''", ...plain.map(l => '  ' + l));
+        return out.join('\n') + '\n';
+    }
     async function publishSingleTrackToLrclib(track, trackDuration) {
         const challengeRes = await apiFetch('https://lrclib.net/api/request-challenge', { method: 'POST' });
         if (!challengeRes.ok) throw new Error('Could not get challenge from lrclib.');
@@ -10083,13 +10174,15 @@
         const plainLyrics = lines.filter(isSyncLine).join('\n');
         const syncedLyrics = compileFormattedStringDataForTrack(track, 'lrc', { forUpload: true });
 
+        const lyricsfile = buildLyricsfile(track, trackDuration);
         const publishBody = JSON.stringify({
             trackName:  track.title,
             artistName: track.artist,
             albumName:  '',
             duration:   Math.round(trackDuration),
             plainLyrics,
-            syncedLyrics
+            syncedLyrics,
+            ...(lyricsfile ? { lyricsfile } : {})
         });
 
         const token = `${prefix}:${nonce}`;
@@ -11249,7 +11342,11 @@
 
     // ── Startup init ─────────────────────────────────────────────────────
     applySettingsSideEffects();
-    attemptStartupResume();
+    // A double-clicked .lxp opens that project instead of resuming the last session.
+    (async () => {
+        const launch = isElectron && window.lyrix.takeLaunchProject ? await window.lyrix.takeLaunchProject().catch(() => null) : null;
+        if (launch) openProjectFromPath(launch); else attemptStartupResume();
+    })();
     initFirstRunCheck();
 
 

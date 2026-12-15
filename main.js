@@ -249,8 +249,26 @@ function createWindow() {
   mainWindow.on('maximize', persistBounds);
   mainWindow.on('unmaximize', persistBounds);
 
-  mainWindow.on('close', (e) => {
+  mainWindow.on('close', async (e) => {
     if (forceClose) return;
+    // Work that lives only in the local cache: offer to save it as a project first.
+    if (!projectAsked) {
+      e.preventDefault();
+      const ask = (code) => Promise.race([mainWindow.webContents.executeJavaScript(code, true), new Promise((r) => setTimeout(() => r(null), 3000))]).catch(() => null);
+      const st = await ask('window.lyrixProjectState ? window.lyrixProjectState() : null');
+      if (st && st.work && !st.saved) {
+        const c = dialog.showMessageBoxSync(mainWindow, {
+          type: 'question', title: 'LyrixMatch', buttons: ['Save as Project…', "Don't Save", 'Cancel'], defaultId: 0, cancelId: 2,
+          message: "This isn't saved as a project. Would you like to save it?",
+          detail: "Your songs and timing are only kept in LyrixMatch's own cache. A project file (.lxp) keeps them safe and opens with a double-click.",
+        });
+        if (c === 2) return;
+        if (c === 0 && !(await ask('window.lyrixSaveBeforeClose()'))) return;
+      }
+      projectAsked = true;
+      mainWindow.close();
+      return;
+    }
     if (warnBeforeCloseEnabled && hasUnsavedState) {
       e.preventDefault();
       const choice = dialog.showMessageBoxSync(mainWindow, {
@@ -264,10 +282,25 @@ function createWindow() {
       if (choice === 1) {
         forceClose = true;
         mainWindow.close();
-      }
+      } else projectAsked = false;
     }
   });
 }
+
+// One LyrixMatch at a time: a second copy could not open the saved data (the first holds it) and
+// froze. Double-clicking an .lxp while the app runs hands the file to the open window instead.
+const projectArg = (argv) => argv.slice(1).find((a) => /\.lxp$/i.test(a) && fsSync.existsSync(a)) || null;
+let launchProject = projectArg(process.argv);
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', (_e, argv) => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+  const file = projectArg(argv);
+  if (file) mainWindow.webContents.send('menu:open-recent-project', file);
+});
+// The project the app was started with (double-clicked), handed over once.
+ipcMain.handle('take-launch-project', () => { const f = launchProject; launchProject = null; return f; });
 
 app.whenReady().then(() => {
   buildMenu();
@@ -519,6 +552,7 @@ ipcMain.handle('network-fetch', async (event, url, options, timeoutMs) => {
 let warnBeforeCloseEnabled = false;
 let hasUnsavedState = false;
 let forceClose = false;
+let projectAsked = false;   // the "save as a project?" question was answered for this close
 
 ipcMain.on('set-warn-before-close', (event, enabled) => { warnBeforeCloseEnabled = !!enabled; });
 ipcMain.on('report-unsaved-state', (event, unsaved) => { hasUnsavedState = !!unsaved; });

@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('lyrix', {
   saveProjectToPath: (filePath, jsonString) => ipcRenderer.invoke('save-project-to-path', filePath, jsonString),
   openProjectDialog: () => ipcRenderer.invoke('open-project-dialog'),
   readProjectFile: (filePath) => ipcRenderer.invoke('read-project-file', filePath),
+  takeLaunchProject: () => ipcRenderer.invoke('take-launch-project'),
 
   // Native app-menu commands for the project system.
   onSaveProjectRequested: (callback) => ipcRenderer.on('menu:save-project', callback),
