@@ -5485,10 +5485,10 @@
     // is off screen, or a page at a time when playback runs off its edge.
     let wvView = null, wvViewNow = { t0: 0, span: 4 }, wvViewFocus = null, wvLaneSig = '', wvBlocks = new Map(), wvBlockList = [];
     const WV_MIN_SPAN = 0.25, WV_MAX_SPAN = 600;
-    const wvStartAbs = (s) => s.time + (s.words && s.words.length ? Math.min(0, s.words[0].t) : 0);
-    // A line's own end (lineEnd, seconds after its time) is set by dragging its clip's edge; its words
-    // may stop before it. The line ends at whichever is later.
-    const wvEndAbs = (s) => Math.max(s.words && s.words.length ? s.time + s.words[s.words.length - 1].e : s.time, s.lineEnd != null ? s.time + s.lineEnd : -Infinity);
+    // A line with words starts at its first word and ends at its last, never wider (its stamp may sit a little before
+    // the singing). A line without words keeps its own end (lineEnd, seconds after its time), set by dragging its edge.
+    const wvStartAbs = (s) => s.time + (s.words && s.words.length ? s.words[0].t : 0);
+    const wvEndAbs = (s) => s.words && s.words.length ? s.time + s.words[s.words.length - 1].e : Math.max(s.time, s.lineEnd != null ? s.time + s.lineEnd : -Infinity);
     // Where a line's clip ends on the timeline: a line with no words and no end of its own runs to the next line.
     const wvClipEnd = (s, next) => (s.words && s.words.length) || s.lineEnd != null ? wvEndAbs(s) : (next ? next.time : s.time + 4);
     // How far a line's words may reach, relative to the line: up to the start of the next line's words.
@@ -5790,10 +5790,12 @@
             end = Math.min(Math.max(value, n ? A[0] + n * m : T + 0.05), Math.max(nextStart, oEnd));
             let limit = end;
             for (let i = n - 1; i >= 0 && Z[i] > limit; i--) { e[i] = limit; t[i] = Math.min(A[i], limit - m); limit = t[i]; }
+            if (n && end > e[n - 1]) e[n - 1] = end;   // the edge is the last word's end: a longer line holds that word longer
         } else {
             const start = Math.max(Math.min(value, n ? Z[n - 1] - n * m : oEnd - 0.05), Math.min(prevEnd, oStart));
             let limit = start;
             for (let i = 0; i < n && A[i] < limit; i++) { t[i] = limit; e[i] = Math.max(Z[i], limit + m); limit = e[i]; }
+            if (n && start < t[0]) t[0] = start;       // and the first word starts with the line
             time = start;
         }
         st.time = wvR(time);
