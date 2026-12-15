@@ -605,7 +605,6 @@
         .wv-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
         .wv-scale span::before { content: ''; position: absolute; left: 50%; top: -3px; height: 3px; width: 1px; background: rgba(255,255,255,0.3); }
         .word-view { position: relative; }
-        .wv-help-btn { margin-left: 6px; }
         .update-btn {
             position: fixed; left: 16px; bottom: 16px; z-index: 4000; padding: 9px 16px; border-radius: 999px; border: 0; cursor: pointer;
             background: var(--accent-color); color: #fff; font-weight: 600; font-size: 0.9em; box-shadow: 0 6px 20px rgba(0,0,0,0.45);
@@ -626,8 +625,6 @@
         }
         .wv-chip span { color: rgba(255,255,255,0.4); font-variant-numeric: tabular-nums; font-size: 0.9em; }
         .wv-chip.now { border-color: var(--accent-color); color: #fff; }
-        .le-keys { position: absolute; bottom: 12px; left: 16px; right: 16px; text-align: center; font-size: 0.72em; color: rgba(255,255,255,0.35); line-height: 1.7; }
-        .le-keys kbd { background: #17171c; border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 6px; color: #d4d4d8; font-family: inherit; font-size: 0.95em; }
         .export-select-arrow {
             background-color: #17171c;
             color: #ffffff;
@@ -961,7 +958,7 @@
             transition: transform 0.22s ease, opacity 0.22s ease, visibility 0s linear 0s, z-index 0s linear 0.22s;
         }
         .side-panel::-webkit-scrollbar { width: 6px; } .side-panel::-webkit-scrollbar-thumb { background: #191921; border-radius: 3px; }
-        body.sync-active .side-panel { display: block; }
+        body.sync-active .sync-side, body.setup-panel .setup-side, body.dash-active .dash-side { display: block; }
         .side-left  { left:  max(12px, calc(var(--main-l, 320px) - 316px)); }
         .side-right { right: max(12px, calc(var(--main-r, 320px) - 316px)); }
         /* folded away: slides in behind the main window's edge and fades */
@@ -998,7 +995,7 @@
             font-size: 14px; cursor: pointer; transition: left 0.22s ease, right 0.22s ease, color 0.15s;
         }
         .panel-tab:hover { color: #fff; background: var(--container-bg); border-color: var(--accent-color); }
-        body.sync-active .panel-tab { display: flex; }
+        body.sync-active .panel-tab, body.setup-panel .panel-tab, body.dash-active .panel-tab { display: flex; }
         .panel-tab-left  { left:  calc(var(--main-l, 320px) - 17px); border-right: none; border-radius: 8px 0 0 8px; }
         .panel-tab-right { right: calc(var(--main-r, 320px) - 17px); border-left: none;  border-radius: 0 8px 8px 0; }
         /* narrow windows: an open panel covers the window's edge, so its tab rides on the panel's edge instead */
@@ -1015,10 +1012,62 @@
         #setup-ai-mode-menu { right: auto; left: 0; min-width: 320px; }
         .row-ai-menu { min-width: 320px; font-weight: normal; }
         /* Setup: the song tools flyout on the left (shown once songs are in the list), folded by the same tab as Sync's */
-        body.sync-active .setup-side { display: none; }
-        body.setup-panel .setup-side { display: block; }
-        body.setup-panel .panel-tab-left { display: flex; }
-        body.setup-panel:not(.left-closed) .container { max-width: max(760px, min(1440px, calc(100vw - 640px))); }
+        body.setup-panel .container, body.dash-active .container { max-width: max(760px, min(1440px, calc(100vw - 640px))); }
+        .setup-side .toolbar-group { margin-bottom: 14px; align-items: stretch; }
+        .setup-side .toolbar-group-buttons { flex-direction: column; align-items: stretch; }
+        .setup-side .toolbar-group-buttons > button, .setup-side .pill-dd { width: 100%; justify-content: center; }
+        .side-panel #setup-ai-mode-menu { min-width: 0; }
+        .side-panel .pill-dd-menu button { text-align: left; }
+        .dash-side .dash-toolbar { flex-direction: column; align-items: stretch; margin: 0; }
+        .dash-side .dash-toolbar > button, .dash-side .export-zip-group { width: 100%; justify-content: center; }
+        .dash-side .export-zip-group .export-zip-btn { flex: 1; }
+        .dash-side .dash-stats-row { flex-direction: column; margin: 0; }
+        .dash-side .dash-stat-card { min-width: 0; }
+        .side-panel-title { font-size: 0.68em; text-transform: uppercase; letter-spacing: 0.6px; color: #71717a; font-weight: 700; margin: 0 0 10px; }
+        /* Setup: header above the song list */
+        .setup-list-head { display: flex; align-items: center; gap: 10px; padding: 6px 21px 6px 31px; margin-bottom: 8px; font-size: 0.64em; text-transform: uppercase;
+            letter-spacing: 0.6px; color: #71717a; font-weight: 700; border-bottom: 1px solid var(--border-color); }
+        .setup-list-head label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; color: inherit; font-size: inherit; text-transform: inherit; }
+        .setup-list-head input { width: auto; margin: 0; }
+        .setup-list-head .slh-grow { flex: 1; }
+        /* Setup: what the AI did to a song */
+        .ai-done-badge { background: rgba(221,95,141,0.12); color: var(--accent-color); border: 1px solid rgba(221,95,141,0.35); }
+        /* Sync: the keys and help flyout on the window's top-right edge */
+        .keys-tab { display: none; position: fixed; top: 18px; right: calc(var(--main-r, 320px) - 17px); z-index: 46; width: 18px; height: 78px; padding: 0;
+            border-radius: 0 8px 8px 0; border: 1px solid var(--border-color); border-left: none; background: var(--container-bg); color: #a1a1aa; cursor: pointer;
+            writing-mode: vertical-rl; font-size: 11px; letter-spacing: 0.5px; align-items: center; justify-content: center; box-shadow: none !important; transform: none !important; }
+        .keys-tab:hover, .keys-tab[aria-expanded="true"] { color: #fff; border-color: var(--accent-color); background: var(--container-bg); }
+        body.sync-active .keys-tab { display: flex; }
+        .keys-flyout { position: fixed; top: 12px; right: max(12px, calc(var(--main-r, 320px) - 316px)); width: 290px; max-height: calc(100vh - 24px); overflow-y: auto; z-index: 47;
+            box-sizing: border-box; padding: 14px 16px; background: #111116; border: 1px solid var(--border-color); border-radius: 14px; box-shadow: 0 16px 50px rgba(0,0,0,0.7);
+            font-size: 0.8em; color: #d4d4d8; line-height: 1.45; transition: opacity 0.18s ease, transform 0.18s ease; }
+        .keys-flyout.hidden { display: block !important; opacity: 0; transform: translateX(-12px); visibility: hidden; pointer-events: none; }
+        .keys-flyout h3 { margin: 0 0 8px; font-size: 1.05em; color: #fff; }
+        .keys-flyout h4 { margin: 10px 0 4px; font-size: 0.95em; color: #fff; }
+        .keys-flyout p { margin: 0 0 6px; color: #a1a1aa; }
+        .keys-flyout ul { margin: 0 0 6px; padding-left: 18px; }
+        .keys-flyout li { margin: 3px 0; }
+        .keys-flyout kbd { background: #17171c; border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 6px; color: #d4d4d8; font-family: inherit; font-size: 0.95em; }
+        /* Line Editor: the line counter sits at the bottom, a little bigger */
+        .le-count-bottom { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 1em; font-weight: 600; color: rgba(255,255,255,0.5); letter-spacing: 0.5px; }
+        /* Scrollbars in the app's colours */
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: #060608; }
+        ::-webkit-scrollbar-thumb { background: #26262f; border-radius: 6px; border: 2px solid #060608; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-color); }
+        ::-webkit-scrollbar-corner { background: #060608; }
+        /* Gentle transitions: things fade in rather than jump (opacity only on whole sections, so fixed menus inside them stay put) */
+        @keyframes lx-fade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes lx-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        @keyframes lx-drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+        .section:not(.hidden) { animation: lx-fade 0.22s ease-out; }
+        #lyrics-container:not(.hidden), #line-editor-view:not(.hidden), #word-view:not(.hidden) { animation: lx-fade 0.2s ease-out; }
+        .pill-dd-menu:not(.hidden), .lyric-line-context-menu:not(.hidden) { animation: lx-drop 0.14s ease-out; }
+        .batch-item:not(.collapsed) .batch-item-body { animation: lx-rise 0.2s ease-out; }
+        .batch-item { transition: border-color 0.15s ease; }
+        .master-modal-overlay:not(.hidden) { animation: lx-fade 0.16s ease-out; }
+        .stage-nav-btn { transition: background 0.2s ease, color 0.2s ease; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
         .setup-side .panel-sub-card > button { width: 100%; margin-top: 6px; }
         .setup-side .panel-sub-card > label + input { margin-top: 4px; }
         #add-more-label { display: block; margin: 22px 0 8px; }
@@ -1592,7 +1641,7 @@
 <div id="toast-container"></div>
 <div id="last-saved-indicator" class="hidden"></div>
 
-<aside class="side-panel side-left" id="side-panel-left" aria-label="Track">
+<aside class="side-panel side-left sync-side" id="side-panel-left" aria-label="Track">
                 <div class="panel-sub-card">
                     <label>Progress</label>
                     <div class="track-picker-jump-row">
@@ -1653,7 +1702,7 @@
                 <button id="save-state-btn" class="btn-secondary btn-sm" style="width: 100%;">Save Progress</button>
                 <div class="side-autosave"><span id="autosave-indicator" style="font-size:0.78em; color:#555;"></span></div>
 </aside>
-<aside class="side-panel side-right" id="side-panel-right" aria-label="Lyrics and stamps">
+<aside class="side-panel side-right sync-side" id="side-panel-right" aria-label="Lyrics and stamps">
     <div class="panel-sub-card">
         <label>View</label>
                 <div class="pill-dd" id="view-pill">
@@ -1721,6 +1770,7 @@
     </div>
 </aside>
 <aside class="side-panel side-left setup-side" id="setup-side-panel" aria-label="Song tools">
+    <div class="side-panel-title">Song details</div>
     <div class="panel-sub-card" id="override-bar-wrapper">
         <label for="override-artist-input">Override all artists</label>
         <input type="text" id="override-artist-input" placeholder="Artist name">
@@ -1734,13 +1784,76 @@
     <div class="panel-sub-card" id="setup-filter-row">
         <label for="setup-filter-input">Filter</label>
         <input type="text" id="setup-filter-input" placeholder="Title, artist or filename…">
-        <label class="settings-checkbox-label hidden" id="setup-select-all-label" style="justify-content:center; margin-top:8px;">
-            <input type="checkbox" id="setup-select-all-checkbox" style="width:auto; margin:0;">
-            Select all
-        </label>
     </div>
 </aside>
+<aside class="side-panel side-left dash-side" id="dash-side-left" aria-label="Library actions">
+    <div class="side-panel-title">All tracks</div>
+        <div class="dash-toolbar">
+            <button id="dash-embed-all-btn" class="btn-secondary btn-sm" title="Write lyrics into every track's audio file — in-place where a file handle is available, otherwise a tagged copy downloads.">🏷 Embed Tags — All Tracks<span class="info-icon">ⓘ</span></button>
+            <button id="dash-upload-all-btn" class="btn-secondary btn-sm" title="Upload every track's synced lyrics to lrclib.net. Tracks missing a title, artist, or timestamps are skipped.">↗ Upload All Tracks<span class="info-icon">ⓘ</span></button>
+            <div class="export-zip-group">
+                <button id="export-all-zip-btn" class="btn-secondary btn-sm export-zip-btn" title="Download a .zip containing every track's lyrics file, in the format selected on the right.">Export All as ZIP<span class="info-icon">ⓘ</span></button>
+                <select id="export-selector-arrow" class="export-select-arrow export-select-arrow-merged" title="Format used by the row Export/Upload actions and Export All as ZIP.">
+                    <option value="lrc">.LRC</option>
+                    <option value="srt">.SRT</option>
+                    <option value="txt">.TXT</option>
+                    <option value="json">.JSON</option>
+                </select>
+            </div>
+        </div>
+
+</aside>
+<aside class="side-panel side-right dash-side" id="dash-side-right" aria-label="Library summary">
+    <div class="side-panel-title">Summary · <span id="dash-track-count" style="text-transform:none; letter-spacing:0;"></span></div>
+    <div class="dash-stats-row" id="dash-stats-row"></div>
+</aside>
+<aside class="side-panel side-right setup-side" id="setup-side-panel-right" aria-label="Song list actions">
+        <div class="setup-toolbar-flyout">
+            <div class="toolbar-group">
+                <span class="toolbar-group-label">Lyrics</span>
+                <div class="toolbar-group-buttons">
+                    <button id="mass-lyric-import-btn" class="btn-secondary btn-sm">⌕ Fetch All Lyrics</button>
+                    <button id="mass-lrc-import-btn" class="btn-secondary btn-sm">↓ Import Lyric Files</button>                </div>
+            </div>
+            
+            <div class="toolbar-group hidden" id="setup-ai-group">
+                <span class="toolbar-group-label">AI Timing</span>
+                <div class="toolbar-group-buttons">
+                    <div class="pill-dd" id="setup-ai-pill">
+                        <div class="ai-pill-row">
+                            <button id="setup-ai-run-btn" class="btn-secondary btn-sm ai-btn" title="Goes through every song in the list. Click again while it runs to cancel.">✦ <span id="setup-ai-run-label">Add Word Timing</span></button>
+                            <button id="setup-ai-mode-btn" class="btn-secondary btn-sm ai-btn" aria-haspopup="menu" aria-expanded="false" title="Choose what to do for every song">▾</button>
+                        </div>
+                        <div class="pill-dd-menu hidden" id="setup-ai-mode-menu" role="menu">
+                            <button role="menuitemradio" data-ai="dictate"><b>Dictate missing lyrics</b><span>Songs with no lyrics get them written from what is sung</span></button>
+                            <button role="menuitemradio" data-ai="line"><b>Line timing</b><span>Songs with lyrics but no times get a time for every line</span></button>
+                            <button role="menuitemradio" data-ai="words"><b>Word timing</b><span>Songs with timed lines get word and syllable times</span></button>
+                            <button role="menuitemradio" data-ai="both"><b>Lines + words</b><span>Songs with lyrics but no times get both in one run</span></button>
+                            <button role="menuitemradio" data-ai="auto"><b>Auto</b><span>Looks at each song and adds what it is missing: lyrics, line times and/or word times</span></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="toolbar-group">
+                <span class="toolbar-group-label">View</span>
+                <div class="toolbar-group-buttons">
+                    <button id="view-toggle-btn" class="btn-secondary btn-sm">Compact Table</button>
+                </div>
+            </div>
+            
+            <div class="toolbar-group">
+                <span class="toolbar-group-label">Batch</span>
+                <div class="toolbar-group-buttons">
+                    <button id="remove-all-tracks-btn" class="btn-danger btn-sm">✕ Remove All</button>
+                    <button id="start-sync-btn-top" class="btn-sm" style="padding:6px 16px;">▶ Start Syncing</button>
+                </div>
+            </div>
+        </div>
+</aside>
 <div id="page-drop-overlay" class="drop-overlay page-drop-overlay"><strong>Drop songs to add them</strong></div>
+<button class="keys-tab" id="keys-tab" title="Keys and help for this view" aria-expanded="false">⌨ Keybinds</button>
+<div class="keys-flyout hidden" id="keys-flyout" role="dialog" aria-label="Keys and help"></div>
 <button class="panel-tab panel-tab-left" id="panel-tab-left" title="Hide the track panel" aria-label="Hide the track panel">‹</button>
 <button class="panel-tab panel-tab-right" id="panel-tab-right" title="Hide the lyrics and stamps panel" aria-label="Hide the lyrics and stamps panel">›</button>
 <div class="container">
@@ -1790,48 +1903,6 @@
         </div>
         </div>
 
-        <div class="setup-toolbar">
-            <div class="toolbar-group">
-                <span class="toolbar-group-label">Lyrics</span>
-                <div class="toolbar-group-buttons">
-                    <button id="mass-lyric-import-btn" class="btn-secondary btn-sm">⌕ Fetch All Lyrics</button>
-                    <button id="mass-lrc-import-btn" class="btn-secondary btn-sm">↓ Import Lyric Files</button>                </div>
-            </div>
-            <span class="setup-toolbar-divider hidden" id="setup-ai-divider"></span>
-            <div class="toolbar-group hidden" id="setup-ai-group">
-                <span class="toolbar-group-label">AI Timing</span>
-                <div class="toolbar-group-buttons">
-                    <div class="pill-dd" id="setup-ai-pill">
-                        <div class="ai-pill-row">
-                            <button id="setup-ai-run-btn" class="btn-secondary btn-sm ai-btn" title="Goes through every song in the list. Click again while it runs to cancel.">✦ <span id="setup-ai-run-label">Add Word Timing</span></button>
-                            <button id="setup-ai-mode-btn" class="btn-secondary btn-sm ai-btn" aria-haspopup="menu" aria-expanded="false" title="Choose what to do for every song">▾</button>
-                        </div>
-                        <div class="pill-dd-menu hidden" id="setup-ai-mode-menu" role="menu">
-                            <button role="menuitemradio" data-ai="dictate"><b>Dictate missing lyrics</b><span>Songs with no lyrics get them written from what is sung</span></button>
-                            <button role="menuitemradio" data-ai="line"><b>Line timing</b><span>Songs with lyrics but no times get a time for every line</span></button>
-                            <button role="menuitemradio" data-ai="words"><b>Word timing</b><span>Songs with timed lines get word and syllable times</span></button>
-                            <button role="menuitemradio" data-ai="both"><b>Lines + words</b><span>Songs with lyrics but no times get both in one run</span></button>
-                            <button role="menuitemradio" data-ai="auto"><b>Auto</b><span>Looks at each song and adds what it is missing: lyrics, line times and/or word times</span></button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <span class="setup-toolbar-divider"></span>
-            <div class="toolbar-group">
-                <span class="toolbar-group-label">View</span>
-                <div class="toolbar-group-buttons">
-                    <button id="view-toggle-btn" class="btn-secondary btn-sm">Compact Table</button>
-                </div>
-            </div>
-            <span class="setup-toolbar-divider"></span>
-            <div class="toolbar-group">
-                <span class="toolbar-group-label">Batch</span>
-                <div class="toolbar-group-buttons">
-                    <button id="remove-all-tracks-btn" class="btn-danger btn-sm">✕ Remove All</button>
-                    <button id="start-sync-btn-top" class="btn-sm" style="padding:6px 16px;">▶ Start Syncing</button>
-                </div>
-            </div>
-        </div>
         <div class="flex-space" style="margin-bottom:10px; font-size:0.78em;">
             <span id="folder-import-status" style="color:#71717a;"></span>
         </div>
@@ -1847,6 +1918,12 @@
             <button id="setup-bulk-remove-btn" class="btn-danger btn-sm">Remove Selected</button>
         </div>
 
+        <div class="setup-list-head hidden" id="setup-list-head">
+            <label title="Select all songs"><input type="checkbox" id="setup-select-all-checkbox"> All</label>
+            <span>Track · Song</span>
+            <span class="slh-grow"></span>
+            <span>Actions</span>
+        </div>
         <div id="batch-container" class="batch-container-wrapper"></div>
         <div id="batch-table-wrapper" class="batch-table-wrapper hidden">
             <table class="batch-compact-table">
@@ -1886,7 +1963,7 @@
             <div>
                 <div class="lyrics-container" id="lyrics-container"></div>
                 <div class="line-editor-view hidden" id="line-editor-view" tabindex="-1">
-                    <div class="le-top"><span id="le-count"></span><span id="le-track"></span></div>
+                    <div class="le-top"><span></span><span id="le-track"></span></div>
                     <div class="le-ctx far" id="le-prev2"></div>
                     <div class="le-ctx" id="le-prev"></div>
                     <div class="le-focus">
@@ -1902,7 +1979,7 @@
                     </div>
                     <div class="le-ctx" id="le-next"></div>
                     <div class="le-ctx far" id="le-next2"></div>
-                    <div class="le-keys" id="le-keys"><kbd>←</kbd> <kbd>→</kbd> move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s) &nbsp;·&nbsp; <kbd>↑</kbd> <kbd>↓</kbd> previous / next line &nbsp;·&nbsp; <kbd>E</kbd> edit words, <kbd>Enter</kbd> save, <kbd>Esc</kbd> cancel<br><kbd>T</kbd> set this line's time to the playhead &nbsp;·&nbsp; <kbd>R</kbd> replay this line &nbsp;·&nbsp; <kbd>Space</kbd> play / pause</div>
+                    <div class="le-count-bottom" id="le-count"></div>
                 </div>
                 <div class="word-view hidden" id="word-view" tabindex="-1">
                     <div class="wv-top">
@@ -1919,10 +1996,9 @@
                             <button class="btn-secondary" id="wv-undo" title="Undo the last word edit (Ctrl+Z)" disabled>↶ Undo</button>
                             <button class="btn-secondary" id="wv-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
                             <button class="btn-secondary" id="wv-next" title="Next timed line (Down arrow)">▼</button>
-                            <button class="btn-secondary wv-help-btn" id="wv-help-btn" title="Mouse actions and keyboard shortcuts" aria-expanded="false">? Help</button>
                         </span>
                     </div>
-                    <div class="wv-flyout hidden" id="wv-help-flyout" role="dialog" aria-label="Word Editor help">
+                    <div class="hidden" id="wv-help-flyout">
                         <h4>Timeline</h4>
                         <ul>
                             <li><b>Top track</b>: lines. Drag one to move it; drag its left or right edge to make it shorter or longer (only the word at that edge changes).</li>
@@ -1993,12 +2069,6 @@
     </div>
 
     <div class="section hidden" id="dashboard-section">
-        <div class="flex-space" style="margin-bottom: 15px; align-items: center;">
-            <h2 style="margin:0; font-size: 1.2em; color:#a1a1aa;">Library QA Dashboard</h2>
-            <span id="dash-track-count" style="font-size:0.8em; color:#71717a;"></span>
-        </div>
-
-        <div class="dash-stats-row" id="dash-stats-row"></div>
 
         <div id="dash-bulk-action-bar" style="align-items:center; gap:10px; margin-bottom:12px; padding:10px 14px; background:rgba(221,95,141,0.08); border:1px solid rgba(221,95,141,0.3); border-radius:10px;">
             <span id="dash-bulk-selected-count" style="font-weight:700; color:var(--accent-color); white-space:nowrap;">0 selected</span>
@@ -2006,20 +2076,6 @@
             <button id="dash-bulk-embed-btn" class="btn-secondary btn-sm">🏷 Embed Selected</button>
             <button id="dash-bulk-export-btn" class="btn-secondary btn-sm">⤓ Export Selected</button>
             <button id="dash-bulk-upload-btn" class="btn-secondary btn-sm">↗ Upload Selected</button>
-        </div>
-
-        <div class="dash-toolbar">
-            <button id="dash-embed-all-btn" class="btn-secondary btn-sm" title="Write lyrics into every track's audio file — in-place where a file handle is available, otherwise a tagged copy downloads.">🏷 Embed Tags — All Tracks<span class="info-icon">ⓘ</span></button>
-            <button id="dash-upload-all-btn" class="btn-secondary btn-sm" title="Upload every track's synced lyrics to lrclib.net. Tracks missing a title, artist, or timestamps are skipped.">↗ Upload All Tracks<span class="info-icon">ⓘ</span></button>
-            <div class="export-zip-group">
-                <button id="export-all-zip-btn" class="btn-secondary btn-sm export-zip-btn" title="Download a .zip containing every track's lyrics file, in the format selected on the right.">Export All as ZIP<span class="info-icon">ⓘ</span></button>
-                <select id="export-selector-arrow" class="export-select-arrow export-select-arrow-merged" title="Format used by the row Export/Upload actions and Export All as ZIP.">
-                    <option value="lrc">.LRC</option>
-                    <option value="srt">.SRT</option>
-                    <option value="txt">.TXT</option>
-                    <option value="json">.JSON</option>
-                </select>
-            </div>
         </div>
 
         <div class="dash-table-wrapper">
@@ -2520,12 +2576,10 @@
     });
 
     // ── Setup: filter box + multi-select ──────────────────────────────────
-    // Filter/select controls only make sense once there's enough tracks to
-    // need them — hidden below a small threshold, shown once the list grows.
-    const SETUP_FILTER_THRESHOLD = 6;
+    // The header row (with Select all) and the row checkboxes show once there are songs.
     function updateSetupFilterRowVisibility() {
-        const show = batchContainer.querySelectorAll('.batch-item').length >= SETUP_FILTER_THRESHOLD;
-        document.getElementById('setup-select-all-label').classList.toggle('hidden', !show);
+        const show = batchContainer.querySelectorAll('.batch-item').length > 0;
+        document.getElementById('setup-list-head').classList.toggle('hidden', !show || batchContainer.classList.contains('hidden'));
         showOverrideBarIfNeeded();
         document.querySelectorAll('.batch-item-select-checkbox').forEach(cb => cb.classList.toggle('hidden', !show));
         if (!show) updateSetupBulkActionBar(); // hide the bulk bar too if it was showing
@@ -3129,6 +3183,7 @@
                     <span class="track-header-title" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">Track</span>
                     <span class="status-pill pill-muted hidden lyrics-source-badge-setup" id="lyrics-source-badge-${id}"></span>
                     <span class="status-pill pill-muted hidden timed-status-badge" id="timed-badge-${id}"></span>
+                    <span class="status-pill hidden ai-done-badge" title="What the AI added to this song"></span>
                 </div>
                 <div class="flex-row-center batch-item-header-actions card-header-divider" style="gap:8px; flex-shrink:0;">
                     <button class="btn-secondary btn-sm search-lyrics-btn" onclick="event.stopPropagation(); searchLyricsForBlock(${id})">⌕ Search Lyrics</button>
@@ -3518,7 +3573,7 @@
         const area = document.getElementById('upload-area');
         document.getElementById('add-more-label').classList.toggle('hidden', !hasBlocks);
         if (hasBlocks) document.getElementById('batch-table-wrapper').after(area);
-        else document.querySelector('#setup-section .setup-toolbar').before(area);
+        else setupSection.querySelector('h1').after(area);
         updateSetupPanel();
     }
     function updateSetupPanel() {
@@ -4023,7 +4078,7 @@
         panelTabLeft.innerText = sidePanels.left ? '›' : '‹';     // arrow points the way the panel will move
         panelTabRight.innerText = sidePanels.right ? '‹' : '›';
         panelTabLeft.title = panelTabLeft.ariaLabel = sidePanels.left ? 'Hide the left panel' : 'Show the left panel';
-        panelTabRight.title = panelTabRight.ariaLabel = sidePanels.right ? 'Hide the lyrics and stamps panel' : 'Show the lyrics and stamps panel';
+        panelTabRight.title = panelTabRight.ariaLabel = sidePanels.right ? 'Hide the right panel' : 'Show the right panel';
         if (save) { try { localStorage.setItem(SIDE_PANELS_KEY, JSON.stringify(sidePanels)); } catch (_) { /* not critical */ } }
         placeSidePanels();
     }
@@ -4040,11 +4095,13 @@
     panelTabRight.addEventListener('click', () => { sidePanels.right = !sidePanels.right; applySidePanels(true); });
     function syncSidePanelsToStage() {
         document.body.classList.toggle('sync-active', !document.getElementById('sync-section').classList.contains('hidden'));
+        document.body.classList.toggle('dash-active', !document.getElementById('dashboard-section').classList.contains('hidden'));
         placeSidePanels();
         setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
     }
     new MutationObserver(syncSidePanelsToStage).observe(document.getElementById('sync-section'), { attributes: true, attributeFilter: ['class'] });
     new MutationObserver(updateSetupPanel).observe(setupSection, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(syncSidePanelsToStage).observe(document.getElementById('dashboard-section'), { attributes: true, attributeFilter: ['class'] });
     applySidePanels(false);
     syncSidePanelsToStage();
 
@@ -5333,6 +5390,7 @@
         else if (v === 'word') { if (!wordViewActive) setWordViewActive(true); }
         else { if (isKaraokeModeActive) setLineEditorActive(false); if (wordViewActive) setWordViewActive(false); }
         updateViewPill();
+        if (window.refreshKeysFlyout) window.refreshKeysFlyout();
     }
     viewPillBtn.addEventListener('click', (e) => {
         e.stopPropagation(); updateViewPill();
@@ -6919,13 +6977,10 @@
     // The on-screen key hints and button tooltips always show the current keybinds.
     function refreshKeyHints() {
         const K = (a) => `<kbd>${escHtml(keyName(a))}</kbd>`, T = (id, text) => { const b = document.getElementById(id); if (b) b.title = text; };
-        document.getElementById('le-keys').innerHTML =
-            `${K('nudgeBack')} ${K('nudgeFwd')} move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s) &nbsp;·&nbsp; ${K('prevLine')} ${K('nextLine')} previous / next line &nbsp;·&nbsp; ${K('timeIt')} set it to the playhead &nbsp;·&nbsp; ${K('clear')} clear its time<br>` +
-            `${K('edit')} edit its words &nbsp;·&nbsp; ${K('replay')} replay &nbsp;·&nbsp; ${K('loop')} loop &nbsp;·&nbsp; ${K('flag')} flag &nbsp;·&nbsp; ${K('playPause')} play / pause &nbsp;·&nbsp; ${K('seekBack')} ${K('seekFwd')} ∓5 s &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo`;
         document.getElementById('wv-help-keys').innerHTML = [
             `${K('timeIt')} hold while each word is sung`, `${K('nudgeBack')} ${K('nudgeFwd')} nudge the selection (<kbd>Alt</kbd> finer, <kbd>Shift</kbd> bigger)`,
             `${K('nextWord')} next word`, `${K('edit')} split the word into syllables`, `${K('prevLine')} ${K('nextLine')} previous / next line`,
-            `${K('replay')} replay the line`, `${K('playWord')} play the word`, `${K('loop')} loop the line`, `<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo`,
+            `${K('replay')} replay the line`, `${K('playWord')} play the word`, `${K('loop')} loop the line`,
         ].map(x => `<li>${x}</li>`).join('');
         T('le-minus', `Move this line earlier (${keyName('nudgeBack')})`); T('le-plus', `Move this line later (${keyName('nudgeFwd')})`); T('le-loop', `Repeat this line (${keyName('loop')})`);
         T('wv-prev', `Previous timed line (${keyName('prevLine')})`); T('wv-next', `Next timed line (${keyName('nextLine')})`);
@@ -6936,12 +6991,31 @@
     }
     refreshKeyHints();
     updateUndoRedoButtons();
+    // ── Keybinds flyout (Sync): help for the view you are in, from a tab on the window's top-right edge ──
     {
-        const btn = document.getElementById('wv-help-btn'), fly = document.getElementById('wv-help-flyout');
-        const show = (on) => { fly.classList.toggle('hidden', !on); btn.setAttribute('aria-expanded', on); };
-        btn.addEventListener('click', () => show(fly.classList.contains('hidden')));
-        document.addEventListener('mousedown', (e) => { if (!fly.contains(e.target) && !btn.contains(e.target)) show(false); });
+        const tab = document.getElementById('keys-tab'), fly = document.getElementById('keys-flyout');
+        const K = (a) => `<kbd>${escHtml(keyName(a))}</kbd>`, li = (xs) => `<ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul>`;
+        const common = () => `<h4>Everywhere</h4>${li([`${K('playPause')} play / pause · ${K('seekBack')} ${K('seekFwd')} back / forward 5 s`,
+            `${K('viewList')} ${K('viewLine')} ${K('viewWord')} List / Line Editor / Word Editor`, `${K('flag')} flag the line · ${K('prevFlag')} ${K('nextFlag')} previous / next flag`,
+            '<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo any timing change'])}<p>Change any key in Settings › Keybinds.</p>`;
+        function render() {
+            const view = currentView();
+            if (view === 'word') fly.innerHTML = `<h3>Word Editor</h3><p>Times each word (and syllable) of the current line.</p>${document.getElementById('wv-help-flyout').innerHTML}${common()}`;
+            else if (view === 'line') fly.innerHTML = `<h3>Line Editor</h3><p>One line at a time: play the song, fix the line's time and its words.</p><h4>Keys</h4>${li([
+                `${K('nudgeBack')} ${K('nudgeFwd')} move this line's time (<kbd>Shift</kbd> 1 s · <kbd>Alt</kbd> 0.01 s)`, `${K('prevLine')} ${K('nextLine')} previous / next line`,
+                `${K('timeIt')} set this line to the playhead`, `${K('clear')} clear its time`, `${K('edit')} edit its words (<kbd>Enter</kbd> save, <kbd>Esc</kbd> cancel)`,
+                `${K('replay')} replay the line · ${K('loop')} loop it`])}${common()}`;
+            else fly.innerHTML = `<h3>List</h3><p>Play the song and press the time-it key as each line starts. Keys act on the line you just stamped.</p><h4>Keys</h4>${li([
+                `${K('timeIt')} stamp the next line and move on`, `${K('clear')} clear the last stamp (press ${K('timeIt')} again to re-stamp it)`,
+                `${K('nudgeBack')} ${K('nudgeFwd')} move the last stamp earlier / later`, `${K('prevLine')} ${K('nextLine')} move the pointer`, `${K('replay')} replay from the last stamp`,
+                `${K('edit')} edit the line's words`])}<h4>Mouse</h4>${li(['Click a line to play from it; right-click it for more (edit, insert, flag, re-align, shift times).'])}${common()}`;
+        }
+        const show = (on) => { if (on) render(); fly.classList.toggle('hidden', !on); tab.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+        tab.addEventListener('click', () => show(fly.classList.contains('hidden')));
+        document.addEventListener('mousedown', (e) => { if (!fly.contains(e.target) && !tab.contains(e.target)) show(false); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+        window.refreshKeysFlyout = () => { if (!fly.classList.contains('hidden')) render(); };
+        new MutationObserver(() => { if (document.getElementById('sync-section').classList.contains('hidden')) show(false); }).observe(document.getElementById('sync-section'), { attributes: true, attributeFilter: ['class'] });
     }
 
     // ── App settings ─────────────────────────────────────────────────────
@@ -7745,13 +7819,26 @@
     const lrcStamp = (t) => { const cs = Math.max(0, Math.round(t * 100)); return `[${String(Math.floor(cs / 6000)).padStart(2, '0')}:${((cs % 6000) / 100).toFixed(2).padStart(5, '0')}]`; };
 
     function snapshotBlockLyrics(block) {
-        return { block, text: block.querySelector('.track-lyrics').value, synced: block.importedSyncedData, source: block.lyricsSource, meta: block._restoredMeta };
+        return { block, text: block.querySelector('.track-lyrics').value, synced: block.importedSyncedData, source: block.lyricsSource, meta: block._restoredMeta, aiDone: [...(block.aiDone || [])] };
     }
     function restoreBlockLyrics(snap) {
         const b = snap.block;
         b.querySelector('.track-lyrics').value = snap.text;
         b.importedSyncedData = snap.synced; b.lyricsSource = snap.source; b._restoredMeta = snap.meta;
+        b.aiDone = snap.aiDone || []; updateAiDoneBadge(b);
         updateLyricsStatusBadge(b); reindexBatchDisplayHeaders();
+    }
+    // The pill next to Timed saying what the AI added: Dictated, Lines, Words.
+    const AI_DONE_ORDER = ['Dictated', 'Lines', 'Words'];
+    function markAiDone(block, what) {
+        block.aiDone = AI_DONE_ORDER.filter(k => k === what || (block.aiDone || []).includes(k));
+        updateAiDoneBadge(block);
+    }
+    function updateAiDoneBadge(block) {
+        const el = block.querySelector('.ai-done-badge'); if (!el) return;
+        const done = block.aiDone || [];
+        el.classList.toggle('hidden', !done.length);
+        el.innerText = done.length ? `✦ ${done.join(' + ')}` : '';
     }
     // Writes dictated lines into a Setup card as timed lyrics. Returns { snapshot, lines, flagged }.
     const DICTATION_PARAGRAPH_GAP = 3.0; // seconds of silence between two sung lines that starts a new paragraph (a new section)
@@ -7795,6 +7882,10 @@
         const flagged = [];
         lines.forEach((l, i) => { if ((l.confidence ?? 1) < DICTATION_CONFIDENCE_FLOOR) flagged.push(idxOf[i]); });
         block._restoredMeta = Object.assign({}, block._restoredMeta || {}, { flaggedLines: flagged });
+        block.aiDone = [];                                     // new lyrics: earlier AI timing no longer applies
+        markAiDone(block, 'Dictated');
+        if (timed) markAiDone(block, 'Lines');
+        if (stamps.some(st => st.words && st.words.length)) markAiDone(block, 'Words');
         updateLyricsStatusBadge(block); reindexBatchDisplayHeaders();
         return { snapshot, lines: lines.length, flagged: flagged.length };
     }
@@ -8174,7 +8265,7 @@
         if (open) menu.classList.remove('hidden');
         document.querySelectorAll('#setup-ai-mode-btn, .row-ai-mode').forEach(b => b.setAttribute('aria-expanded', open && b.parentElement.parentElement.contains(menu) ? 'true' : 'false'));
     }
-    if (isElectron && window.lyrix.autoAlignStart) { setupAiGroup.classList.remove('hidden'); document.getElementById('setup-ai-divider').classList.remove('hidden'); }
+    if (isElectron && window.lyrix.autoAlignStart) setupAiGroup.classList.remove('hidden');
     setupAiModeBtn.addEventListener('click', (e) => { e.stopPropagation(); setSetupAiMenuOpen(setupAiModeMenu.classList.contains('hidden')); });
     function pickSetupAiMode(e) {
         const item = e.target.closest('[data-ai]'); if (!item) return false;
@@ -8291,8 +8382,8 @@
                 if (!res.lines.length) return { error: 'no matching words were heard' };
                 const out = alignStamps(blockStamps(block), lines, res, both ? (res.words || null) : null);
                 setBlockStamps(block, out.stamps, [...blockFlags(block), ...out.low]);
-                did.lines++;
-                if (both && out.stamps.some(st => st.words && st.words.length)) did.words++;
+                did.lines++; markAiDone(block, 'Lines');
+                if (both && out.stamps.some(st => st.words && st.words.length)) { did.words++; markAiDone(block, 'Words'); }
                 if (both && res.wordsError) return { error: `word timing failed (${res.wordsError})` };
             } else if (step === 'words') {
                 const stamps = blockStamps(block);
@@ -8302,7 +8393,7 @@
                 if (textNow() !== before) return { error: 'its lyrics changed while timing' };
                 const { estimated } = applyWordTimes(stamps, res);
                 setBlockStamps(block, stamps, [...blockFlags(block), ...estimated]);
-                did.words++;
+                did.words++; markAiDone(block, 'Words');
             }
         }
         return { ok: true };
@@ -8351,8 +8442,9 @@
             }
         } finally { setupAiBusy = false; alignBusy = false; bar.end(); updateSetupAiPill(); reindexBatchDisplayHeaders(); }
 
-        const parts = [did.lyrics && `lyrics for ${did.lyrics}`, did.lines && `line times for ${did.lines}`, did.words && `word times for ${did.words}`].filter(Boolean);
-        let msg = `${cancelled ? 'Cancelled. ' : ''}${parts.length ? `Added ${parts.join(', ')} song${did.lines + did.words + did.lyrics === 1 ? '' : 's'}.` : 'Nothing was added.'}`;
+        const songs = (k) => `${k} song${k === 1 ? '' : 's'}`;
+        const parts = [did.lyrics && `lyrics for ${songs(did.lyrics)}`, did.lines && `line times for ${songs(did.lines)}`, did.words && `word times for ${songs(did.words)}`].filter(Boolean);
+        let msg = `${cancelled ? 'Cancelled. ' : ''}${parts.length ? `Added ${parts.join(', ')}.` : 'Nothing was added.'}`;
         if (skipNote) msg += ` Skipped: ${skipNote}.`;
         if (did.flagged) msg += ` ${did.flagged} dictated line${did.flagged === 1 ? '' : 's'} flagged to double-check.`;
         if (failed.length) msg += ` Failed: ${failed.join('; ')}.`;
@@ -9202,6 +9294,7 @@
             document.getElementById('batch-table-wrapper').classList.remove('hidden');
             btn.innerText = 'Cards';
         }
+        updateSetupFilterRowVisibility();
     });
 
     // ══════════════════════════════════════════════════════════════════════
