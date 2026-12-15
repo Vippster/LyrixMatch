@@ -683,7 +683,7 @@ def qwen_word_pass(args, lines, samples):
     slots = fill_slots(lines, duration)
     language = qwen_align.language_name(args.language)
     attempts = ['cuda', 'cpu'] if torch_cuda() else ['cpu']
-    per_line, failures, last_err, aligner, sections = None, 0, None, None, False
+    per_line, failures, last_err, aligner, sections, stats = None, 0, None, None, False, {}
     for device in attempts:
         model = None
         try:
@@ -726,6 +726,18 @@ def qwen_word_pass(args, lines, samples):
                 continue
     if per_line is None:
         raise AlignFailed(f'The Qwen3 word aligner failed: {last_err}')
+    # Lyrics timed elsewhere (LRCLIB, LRCmux) can be off by the same amount on every line. When the
+    # singing shows that clearly, all line times move by it; the words were already decoded with it.
+    line_shift = qwen_align.clear_offset(stats.get('shifts') or []) if getattr(args, 'fix_offset', False) else 0.0
+    if line_shift:
+        for line in lines:
+            line['time'] = round(max(0.0, line['time'] + line_shift), 2)
+        slots = fill_slots(lines, duration)
+        log(f'every line was {abs(line_shift):.2f} s {"early" if line_shift > 0 else "late"}: all line times moved by {line_shift:+.2f} s')
+    elif getattr(args, 'fix_offset', False) and stats.get('shifts'):
+        sh = sorted(stats['shifts']); med = sh[len(sh) // 2]
+        near = sum(1 for x in sh if abs(x - med) <= qwen_align.SHIFT_AGREE)
+        log(f'line times kept: {near} of {len(sh)} lines within {qwen_align.SHIFT_AGREE:.2f} s of the {med:+.2f} s median')
     if failures:
         log(f'{failures} line(s) could not be aligned; their words will be spaced evenly')
     guarded = 0
@@ -762,7 +774,7 @@ def qwen_word_pass(args, lines, samples):
             log(f'syllables timed in {syllable_words} word(s)')
         except Exception as e:
             log(f'syllable pass skipped: {e}')
-    return {'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration,
+    return {'aligner': 'qwen3', 'lines': result, 'language': language, 'duration': duration, 'lineShift': line_shift,
             'wordsHeard': sum(len(v) for v in per_line.values()), 'estimated': sum(1 for l in result if l['estimated']),
             'syllableWords': syllable_words}
 
@@ -849,6 +861,7 @@ def main():
     ap.add_argument('--aligner', choices=['whisper', 'qwen3'], default='whisper', help='with --fill-words: what times the words')
     ap.add_argument('--aligner-dir', help='with --aligner qwen3: folder holding Qwen3-ForcedAligner-0.6B')
     ap.add_argument('--syllables', action='store_true', help='with --aligner qwen3: also time the syllables inside words')
+    ap.add_argument('--fix-offset', action='store_true', help='with --fill-words: move every line time when the singing shows they are all off by the same amount')
     ap.add_argument('--word-align', choices=['sections', 'lines'], default='sections',
                     help='with the Qwen3 aligner: sections = runs of lines in one pass, decoded together (default); lines = one line slot at a time (2.1.x)')
     ap.add_argument('--then-words', action='store_true', help='after timing the lines, time their words with --aligner-dir (Qwen3) on the same vocals')

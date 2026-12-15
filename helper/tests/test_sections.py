@@ -300,3 +300,20 @@ class WidenShortWords(unittest.TestCase):
         ws = [self.w(0.0, 0.5), self.w(0.5, 0.9)]
         self.assertEqual(self.run_line(ws, share=0), 0)
         self.assertEqual(self.spans(ws), [(0.0, 0.5), (0.5, 0.9)])
+
+
+class ClearOffset(unittest.TestCase):
+    def test_every_line_late_is_found(self):
+        self.assertEqual(qwen_align.clear_offset([0.9, 1.0, 1.05, 0.95, 1.1, 1.0, 0.98, 1.02, 3.5]), 1.0)
+
+    def test_small_offsets_are_normal_stamp_placement(self):
+        self.assertEqual(qwen_align.clear_offset([0.2, 0.25, 0.15, 0.22, 0.3, 0.18, 0.2, 0.21]), 0.0)
+
+    def test_lines_that_disagree_are_not_clear(self):
+        self.assertEqual(qwen_align.clear_offset([0.5, -0.4, 1.2, 0.6, -0.2, 0.9, 0.0, 1.5]), 0.0)
+
+    def test_too_few_lines(self):
+        self.assertEqual(qwen_align.clear_offset([-1.0, -1.0, -1.0]), 0.0)
+
+    def test_early_stamps_give_a_negative_shift(self):
+        self.assertEqual(qwen_align.clear_offset([-0.6] * 7 + [-0.5, 2.0]), -0.6)

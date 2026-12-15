@@ -1117,13 +1117,14 @@ ipcMain.handle('fill-words-start', async (event, audioPath, timedLines, options 
   if (options.wordAligner !== 'whisper' && qwenAlignerInstalled()) {
     args.push('--aligner', 'qwen3', '--aligner-dir', qwenAlignerDir());
     if (options.syllables !== false) args.push('--syllables');
+    if (options.fixOffset) args.push('--fix-offset');
   }
   if (options.language) args.push('--language', String(options.language));
   const res = await runHelperJob(event, args, () => fs.unlink(linesTmp).catch(() => {}));
   if (!res.ok) return res;
   const r = res.result;
   rememberVocals(audioPath, r.vocals);
-  return { ok: true, lines: r.lines || [], estimated: r.estimated || 0, aligner: r.aligner || 'whisper', syllableWords: r.syllableWords || 0, language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
+  return { ok: true, lines: r.lines || [], lineShift: Number(r.lineShift) || 0, estimated: r.estimated || 0, aligner: r.aligner || 'whisper', syllableWords: r.syllableWords || 0, language: r.language, wordsHeard: r.wordsHeard, device: r.device || null, vocals: r.vocals || null };
 });
 
 // Isolate a song's vocals now (for "listen to vocals only") and remember them.

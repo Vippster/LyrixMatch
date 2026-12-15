@@ -366,6 +366,7 @@ def align_sections(model, slots, samples, offset=0.0, language='English', progre
         shifts = [ws[0]['start'] - stamps[i] for i, ws in per_line.items() if ws]
         shift = float(np.median(shifts)) if shifts else 0.0
         stats['shift'] = round(shift, 3)
+        stats['shifts'] = shifts
         per_line, undecided, total = decode(slot_prior(jobs, shift, lambda job: job['logp'].shape[1]))
     stats['sections'] = len(jobs)
     stats['timestamps'] = total
@@ -393,6 +394,26 @@ def align_sections(model, slots, samples, offset=0.0, language='English', progre
         except Exception:
             failures += 1
     return per_line, failures, stats
+
+
+SHIFT_MIN_LINES = 8     # a whole-song offset needs at least this many lines heard,
+SHIFT_MIN = 0.5         # must be at least this big (songs measure up to about ±0.35 s as they are),
+SHIFT_AGREE = 0.35      # and most lines must sit this close to it:
+SHIFT_SHARE = 0.65      # this share of them.
+
+
+def clear_offset(shifts):
+    """The amount every line stamp is off from the singing, when the evidence is clear: enough
+    lines, a big enough median, and most lines agreeing with it (a few misheard lines don't
+    matter). Else 0.0. shifts: per line, where its first word was heard minus its stamp."""
+    if len(shifts) < SHIFT_MIN_LINES:
+        return 0.0
+    ordered = sorted(shifts)
+    median = ordered[len(ordered) // 2] if len(ordered) % 2 else (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2
+    if abs(median) < SHIFT_MIN:
+        return 0.0
+    agree = sum(1 for x in shifts if abs(x - median) <= SHIFT_AGREE)
+    return round(median, 2) if agree >= SHIFT_SHARE * len(shifts) else 0.0
 
 
 # ── Second pass: syllables ────────────────────────────────────────────────────

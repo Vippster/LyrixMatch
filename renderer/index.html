@@ -1026,6 +1026,11 @@
         .setup-side .toolbar-group-buttons > button, .setup-side .pill-dd { width: 100%; justify-content: center; }
         .side-panel #setup-ai-mode-menu { min-width: 0; }
         .side-panel .pill-dd-menu button { text-align: left; }
+        /* Setup: the flyouts and their tabs line up with the top of the song list (set by placeSidePanels), not the window's middle */
+        body.setup-panel .setup-side { top: var(--setup-top, 12px); transform: none; max-height: calc(100vh - var(--setup-top, 12px) - 12px); }
+        body.setup-panel.left-closed .setup-side.side-left   { transform: translateX(90px); }
+        body.setup-panel.right-closed .setup-side.side-right { transform: translateX(-90px); }
+        body.setup-panel .panel-tab { top: calc(var(--setup-top, 12px) + 14px); }
         .dash-side .dash-toolbar { flex-direction: column; align-items: stretch; margin: 0; }
         .dash-side .dash-toolbar > button, .dash-side .export-zip-group { width: 100%; justify-content: center; }
         .dash-side .export-zip-group .export-zip-btn { flex: 1; }
@@ -1943,9 +1948,7 @@
         </div>
 
         <input type="file" id="mass-lrc-input" accept=".lrc,.txt" multiple style="display:none;">
-        <div style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 18px;">
-            <button id="start-sync-btn" style="width: 100%;">Start Syncing</button>
-        </div>
+        <button id="start-sync-btn" class="hidden">Start Syncing</button>
     </div>
 
     <div class="section hidden" id="sync-section">
@@ -3792,7 +3795,7 @@
     }
     // Searches one Setup card's lyrics online and puts the top result (timed results first) on the
     // card straight away. Returns 'found', 'not-found' or 'error'.
-    async function fetchLyricsForBlock(block) {
+    async function fetchLyricsForBlock(block, { onlySynced = false } = {}) {
         const title  = block.querySelector('.track-title')?.value.trim()  || '';
         const artist = block.querySelector('.track-artist')?.value.trim() || '';
         if (!title && !artist) { markLyricsNotFound(block, 'No title/artist to search with'); return 'error'; }
@@ -3801,8 +3804,8 @@
             const album = block.querySelector('.track-album')?.value.trim() || '';
             hit = (await mergedLyricsSearch(title, artist, album))[0] || null;
         } catch (e) { markLyricsNotFound(block, 'Search failed — check your connection'); return 'error'; }
-        const lyrics = hit && (hit.syncedLyrics || hit.plainLyrics || '');
-        if (!lyrics) { markLyricsNotFound(block, 'No lyrics found'); return 'not-found'; }
+        const lyrics = hit && (onlySynced ? hit.syncedLyrics : (hit.syncedLyrics || hit.plainLyrics)) || '';
+        if (!lyrics) { if (!onlySynced) markLyricsNotFound(block, 'No lyrics found'); return 'not-found'; }
         applyLyricsToBlock(block, lyrics, hit.trackName || title);
         block.lyricsSource = hit.source;
         if (!block.querySelector('.track-title').value  && hit.trackName)  block.querySelector('.track-title').value  = hit.trackName;
@@ -4097,7 +4100,12 @@
         const r = mainWindowEl.getBoundingClientRect(), root = document.documentElement.style;
         root.setProperty('--main-l', Math.round(r.left) + 'px');
         root.setProperty('--main-r', Math.round(document.documentElement.clientWidth - r.right) + 'px');
+        if (document.body.classList.contains('setup-panel')) {
+            const head = document.getElementById('setup-list-head'), list = head && !head.classList.contains('hidden') ? head : document.getElementById('setup-section');
+            root.setProperty('--setup-top', Math.round(Math.max(12, list.getBoundingClientRect().top)) + 'px');
+        }
     }
+    document.addEventListener('scroll', () => { if (document.body.classList.contains('setup-panel')) placeSidePanels(); }, true);
     window.addEventListener('resize', placeSidePanels);
     if (window.ResizeObserver) new ResizeObserver(placeSidePanels).observe(mainWindowEl);
     panelTabLeft.addEventListener('click', () => { sidePanels.left = !sidePanels.left; applySidePanels(true); });
@@ -8136,11 +8144,15 @@
     let fillWordsBusy = false;
     const stampSignature = (list) => JSON.stringify((list || []).map(s => [s.index, s.time]));
 
-    // Puts a word-timing result onto stamps (in place). Words fixed by hand are kept.
+    // Puts a word-timing result onto stamps (in place). Words fixed by hand are kept. When the AI
+    // found every line off by the same amount (res.lineShift), the lines move by it too, except
+    // lines whose words were fixed by hand.
     function applyWordTimes(stamps, res) {
         const byIndex = new Map(res.lines.map(r => [r.index, r]));
         const estimated = [];
         let filled = 0;
+        const shift = Number(res.lineShift) || 0;
+        if (shift) stamps.forEach(s => { if (!(s.wordsHand && s.words && s.words.length) && Number.isFinite(s.time)) s.time = Math.max(0, Math.round((s.time + shift) * 100) / 100); });
         stamps.forEach(s => {
             const r = byIndex.get(s.index);
             if (!r || !r.words || !r.words.length || (s.wordsHand && s.words && s.words.length)) return;
@@ -8182,7 +8194,7 @@
         fillWordsBusy = true;
         setAlignBusy('fill');
         let res;
-        try { res = await withHelperProgress((t) => { fillWordsBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.fillWordsStart(track.fileHandle, timed, { ...helperOptions(), wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3', syllables: settings.syllableTiming !== false }), { title: 'Timing words', name: trackLabel(track) }); }
+        try { res = await withHelperProgress((t) => { fillWordsBtn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.fillWordsStart(track.fileHandle, timed, { ...helperOptions(), wordAligner: settings.wordAligner === 'whisper' ? 'whisper' : 'qwen3', syllables: settings.syllableTiming !== false, fixOffset: true }), { title: 'Timing words', name: trackLabel(track) }); }
         finally { fillWordsBusy = false; clearAlignBusy(); fillWordsBtn.innerText = FILL_WORDS_LABEL; }
 
         if (!res.ok) {
@@ -8196,7 +8208,7 @@
         }
 
         histRecord();
-        const wordsBefore = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated }]));
+        const wordsBefore = new Map(syncedData.map(s => [s.index, { words: s.words, est: s.wordsEstimated, time: s.time }]));
         const flagsBefore = [...(track.flaggedLines || [])];
         const { filled, estimated } = applyWordTimes(syncedData, res);
         if (estimated.length) track.flaggedLines = Array.from(new Set([...flagsBefore, ...estimated])).sort((a, b) => a - b);
@@ -8209,7 +8221,7 @@
         const engine = res.aligner === 'qwen3' ? 'Qwen3 aligner' : 'Whisper';
         const engineNote = settings.wordAligner !== 'whisper' && res.aligner !== 'qwen3' ? ' (the Qwen3 aligner is not in this build, so Whisper was used)' : '';
         const sylNote = res.syllableWords ? `, syllables in ${res.syllableWords} word${res.syllableWords === 1 ? '' : 's'}` : '';
-        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${sylNote}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. Line times were not changed.${keptNote(handN)}`, 'success', 12000, {
+        showToast(`Added word timings to ${filled} line${filled === 1 ? '' : 's'} with ${engine}${sylNote}${engineNote}${estimated.length ? ` — ${heardClearly} timed, ${estimated.length} spaced evenly and flagged to check` : ''}${deviceNote(res)}. ${res.lineShift ? `Every line was ${Math.abs(res.lineShift).toFixed(2)} s ${res.lineShift > 0 ? 'early' : 'late'}, so all line times were moved to match the singing.` : 'Line times were not changed.'}${keptNote(handN)}`, 'success', 12000, {
             label: 'Undo',
             onClick: () => {
                 if (batchTracks[currentTrackIndex] !== track) { showToast('Switch back to that track to undo.', 'info'); return; }
@@ -8218,6 +8230,7 @@
                     const w = wordsBefore.get(s.index);
                     if (w.words) s.words = w.words; else delete s.words;
                     if (w.est) s.wordsEstimated = true; else delete s.wordsEstimated;
+                    s.time = w.time;   // a whole-song offset fix moved it
                 });
                 track.flaggedLines = flagsBefore;
                 saveCurrentTrackProgress();
@@ -8412,7 +8425,7 @@
     }
 
     // What a song needs in a mode: steps 'lyrics' | 'lines' | 'both' | 'words', or why it is skipped.
-    function setupAiPlan(block, mode) {
+    function setupAiPlan(block, mode, searched = false) {
         if (typeof block.trackFileHandle !== 'string' || !block.trackFileHandle) return { skip: 'no audio file on disk' };
         const lines = linesFromRaw(block.querySelector('.track-lyrics').value);
         const hasLyrics = lines.some(isSyncLine);
@@ -8429,7 +8442,8 @@
             if (!needWords) return { skip: 'already has word times' };
             return { steps: ['words'] };
         }
-        if (!hasLyrics) return { steps: ['lyrics'] };            // auto: what comes next depends on the lyrics found
+        if (!timed && !searched) return { steps: ['lyrics'] };  // auto: lyrics online first; what comes next depends on what was found
+        if (!hasLyrics) return { skip: 'no lyrics' };
         if (!timed) return { steps: [fillWordsAvailable ? 'both' : 'lines'] };
         if (needWords && fillWordsAvailable) return { steps: ['words'] };
         return { skip: 'already done' };
@@ -8454,8 +8468,11 @@
                 continue;
             }
             if (step === 'lyrics') {
-                bar.stage('Searching lyrics online', 0.02);
-                if ((await fetchLyricsForBlock(block)) === 'found') did.lyrics++;
+                stage('Searching lyrics online'); bar.stage('Searching lyrics online', 0.02);
+                // A song with its own untimed lyrics only takes timed lyrics from online, and keeps its own otherwise.
+                const hadLyrics = linesFromRaw(textNow()).some(isSyncLine);
+                if ((await fetchLyricsForBlock(block, { onlySynced: hadLyrics })) === 'found') did.lyrics++;
+                else if (hadLyrics) { /* keep its own lyrics */ }
                 else if (dictationAvailable && (await window.lyrix.autoAlignStatus()).dictationReady) {
                     const res = await withHelperProgress(stage, () => window.lyrix.dictateStart(path, helperOptions()));
                     if (!res.ok) return res.code === 'cancelled' || alignCancelRequested ? { cancelled: true } : { error: res.error };
@@ -8463,7 +8480,7 @@
                     applyDictationToBlock(block, res);
                     did.lyrics++;
                 } else return { error: 'no lyrics found online' };
-                const next = setupAiPlan(block, 'auto');            // the lyrics found may be timed already
+                const next = setupAiPlan(block, 'auto', true);      // the lyrics found may be timed already
                 if (next.steps) steps.push(...next.steps);
                 continue;
             }
@@ -8482,12 +8499,13 @@
             } else if (step === 'words') {
                 const stamps = blockStamps(block);
                 const timed = stamps.filter(st => Number.isFinite(st.time) && isSyncLine(lines[st.index])).map(st => ({ index: st.index, time: st.time, text: lines[st.index] }));
-                const res = await withHelperProgress(stage, () => window.lyrix.fillWordsStart(path, timed, { ...helperOptions(), ...wordOptions() }));
+                const res = await withHelperProgress(stage, () => window.lyrix.fillWordsStart(path, timed, { ...helperOptions(), ...wordOptions(), fixOffset: true }));
                 if (!res.ok) return res.code === 'cancelled' || alignCancelRequested ? { cancelled: true } : { error: res.error };
                 if (textNow() !== before) return { error: 'its lyrics changed while timing' };
                 const { estimated } = applyWordTimes(stamps, res);
                 setBlockStamps(block, stamps, [...blockFlags(block), ...estimated]);
                 did.words++; markAiDone(block, 'Words');
+                if (res.lineShift) did.shifted = (did.shifted || 0) + 1;
             }
         }
         return { ok: true };
@@ -8513,7 +8531,7 @@
             settings.timingMode = 'word'; saveSettings();
         }
         const count = (k) => todo.filter(p => p.steps[0] === k).length, n = (k, what) => `${count(k)} song${count(k) === 1 ? ' gets' : 's get'} ${what}`;
-        const plan = [count('dictate') && n('dictate', 'lyrics written from what is sung (roughly 3–8 minutes each)'), count('lyrics') && n('lyrics', 'lyrics (searched online, else dictated), then times'), count('both') && n('both', 'line and word times'),
+        const plan = [count('dictate') && n('dictate', 'lyrics written from what is sung (roughly 3–8 minutes each)'), count('lyrics') && n('lyrics', 'lyrics searched online first (dictated only if none are found), then times'), count('both') && n('both', 'line and word times'),
             count('lines') && n('lines', 'line times'), count('words') && n('words', 'word times')].filter(Boolean);
         const ok = single || await showConfirmModal(`${plan.join('\n')}${skipNote ? `\n\nSkipped: ${skipNote}.` : ''}\n\nOne song after another; each shows its result as soon as it is done. Undo all restores everything afterwards.`,
             { title: `${SETUP_AI_LABELS[mode]} for ${todo.length} song${todo.length === 1 ? '' : 's'}?`, confirmText: 'Start' });
@@ -8532,7 +8550,10 @@
                     const r = await runSetupAiSteps(p.block, [...p.steps], bar, did);
                     if (r.cancelled) { cancelled = true; break; }
                     if (r.error) failed.push(`${blockLabel(p.block)} (${r.error})`);
-                } finally { bar.partDone(); }
+                } finally {
+                    bar.partDone();
+                    const rowLabel = p.block.querySelector('.row-ai-label'); if (rowLabel) rowLabel.innerText = setupAiRowLabel();
+                }
             }
         } finally { setupAiBusy = false; alignBusy = false; bar.end(); updateSetupAiPill(); reindexBatchDisplayHeaders(); }
 
@@ -8541,6 +8562,7 @@
         let msg = `${cancelled ? 'Cancelled. ' : ''}${parts.length ? `Added ${parts.join(', ')}.` : 'Nothing was added.'}`;
         if (skipNote) msg += ` Skipped: ${skipNote}.`;
         if (did.flagged) msg += ` ${did.flagged} dictated line${did.flagged === 1 ? '' : 's'} flagged to double-check.`;
+        if (did.shifted) msg += ` ${songs(did.shifted)} had every line off by the same amount, so ${did.shifted === 1 ? 'its lines were' : 'their lines were'} moved to match the singing.`;
         if (failed.length) msg += ` Failed: ${failed.join('; ')}.`;
         showToast(msg, failed.length ? 'warning' : 'success', 20000, snaps.length ? {
             label: single ? 'Undo' : 'Undo all', onClick: () => {
