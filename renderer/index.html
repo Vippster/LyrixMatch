@@ -982,8 +982,8 @@
         .side-stack > button, .side-panel #clear-stamps-btn { width: 100%; justify-content: center; }
         .side-ai { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color); }
         .ai-pill-row { display: flex; width: 100%; }
-        #ai-run-btn, #setup-ai-run-btn { flex: 1; min-width: 0; justify-content: center; border-top-right-radius: 0; border-bottom-right-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #ai-mode-btn, #setup-ai-mode-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: 10px; padding-right: 10px; }
+        #ai-run-btn, #setup-ai-run-btn, .row-ai-run { flex: 1; min-width: 0; justify-content: center; border-top-right-radius: 0; border-bottom-right-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #ai-mode-btn, #setup-ai-mode-btn, .row-ai-mode { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: 10px; padding-right: 10px; }
         .side-counter { margin: 6px 0 0; text-align: center; }
         .side-autosave { margin-top: 8px; min-height: 1em; }
         .side-panel #latency-offset-wrapper select { width: 100% !important; margin-top: 6px; }
@@ -1013,6 +1013,17 @@
         }
         .pill-dd-menu.hidden { display: none; }
         #setup-ai-mode-menu { right: auto; left: 0; min-width: 320px; }
+        .row-ai-menu { min-width: 320px; font-weight: normal; }
+        /* Setup: the song tools flyout on the left (shown once songs are in the list), folded by the same tab as Sync's */
+        body.sync-active .setup-side { display: none; }
+        body.setup-panel .setup-side { display: block; }
+        body.setup-panel .panel-tab-left { display: flex; }
+        body.setup-panel:not(.left-closed) .container { max-width: max(760px, min(1440px, calc(100vw - 640px))); }
+        .setup-side .panel-sub-card > button { width: 100%; margin-top: 6px; }
+        .setup-side .panel-sub-card > label + input { margin-top: 4px; }
+        #add-more-label { display: block; margin: 22px 0 8px; }
+        .page-drop-overlay { position: fixed; inset: 12px; z-index: 9500; display: none; }
+        body.page-file-drag .page-drop-overlay { display: flex; }
         /* ── Job bar: one progress bar at the bottom for every long job ── */
         .job-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; padding: 8px 18px 10px; background: #0d0d12;
             border-top: 1px solid var(--border-color); box-shadow: 0 -8px 24px rgba(0,0,0,0.5); font-size: 0.8em; color: #d4d4d8; }
@@ -1709,6 +1720,27 @@
         </div>
     </div>
 </aside>
+<aside class="side-panel side-left setup-side" id="setup-side-panel" aria-label="Song tools">
+    <div class="panel-sub-card" id="override-bar-wrapper">
+        <label for="override-artist-input">Override all artists</label>
+        <input type="text" id="override-artist-input" placeholder="Artist name">
+        <button id="override-artist-btn" class="btn-secondary btn-sm">Apply to All</button>
+    </div>
+    <div class="panel-sub-card">
+        <label for="override-album-input">Override all albums</label>
+        <input type="text" id="override-album-input" placeholder="Album name">
+        <button id="override-album-btn" class="btn-secondary btn-sm">Apply to All</button>
+    </div>
+    <div class="panel-sub-card" id="setup-filter-row">
+        <label for="setup-filter-input">Filter</label>
+        <input type="text" id="setup-filter-input" placeholder="Title, artist or filename…">
+        <label class="settings-checkbox-label hidden" id="setup-select-all-label" style="justify-content:center; margin-top:8px;">
+            <input type="checkbox" id="setup-select-all-checkbox" style="width:auto; margin:0;">
+            Select all
+        </label>
+    </div>
+</aside>
+<div id="page-drop-overlay" class="drop-overlay page-drop-overlay"><strong>Drop songs to add them</strong></div>
 <button class="panel-tab panel-tab-left" id="panel-tab-left" title="Hide the track panel" aria-label="Hide the track panel">‹</button>
 <button class="panel-tab panel-tab-right" id="panel-tab-right" title="Hide the lyrics and stamps panel" aria-label="Hide the lyrics and stamps panel">›</button>
 <div class="container">
@@ -1742,6 +1774,8 @@
         <h1 style="margin-bottom: 10px;">LyrixMatch Workspace</h1>
 
         <input type="file" id="files-input" accept="audio/*" multiple style="display:none;">
+        <div id="upload-area">
+        <span class="toolbar-group-label hidden" id="add-more-label">Add more songs</span>
         <div id="upload-zone-wrapper" class="upload-zone-wrapper">
             <div id="drop-zone-files" class="drop-zone drop-zone-compact drop-zone-split" style="cursor:pointer;">
                 <strong style="color: var(--accent-color);">Click to Upload File(s)</strong>
@@ -1754,15 +1788,14 @@
             <div id="drop-overlay" class="drop-overlay hidden"><strong>Drop Here</strong></div>
             <button id="upload-cancel-btn" class="hidden">✕ Cancel Import</button>
         </div>
+        </div>
 
         <div class="setup-toolbar">
             <div class="toolbar-group">
                 <span class="toolbar-group-label">Lyrics</span>
                 <div class="toolbar-group-buttons">
                     <button id="mass-lyric-import-btn" class="btn-secondary btn-sm">⌕ Fetch All Lyrics</button>
-                    <button id="mass-lrc-import-btn" class="btn-secondary btn-sm">↓ Import Lyric Files</button>
-                    <button id="mass-dictate-btn" class="btn-secondary btn-sm ai-btn hidden" title="Listen to every track that has no lyrics yet and write them from what is sung">✦ Dictate Missing Lyrics</button>
-                </div>
+                    <button id="mass-lrc-import-btn" class="btn-secondary btn-sm">↓ Import Lyric Files</button>                </div>
             </div>
             <span class="setup-toolbar-divider hidden" id="setup-ai-divider"></span>
             <div class="toolbar-group hidden" id="setup-ai-group">
@@ -1774,6 +1807,7 @@
                             <button id="setup-ai-mode-btn" class="btn-secondary btn-sm ai-btn" aria-haspopup="menu" aria-expanded="false" title="Choose what to do for every song">▾</button>
                         </div>
                         <div class="pill-dd-menu hidden" id="setup-ai-mode-menu" role="menu">
+                            <button role="menuitemradio" data-ai="dictate"><b>Dictate missing lyrics</b><span>Songs with no lyrics get them written from what is sung</span></button>
                             <button role="menuitemradio" data-ai="line"><b>Line timing</b><span>Songs with lyrics but no times get a time for every line</span></button>
                             <button role="menuitemradio" data-ai="words"><b>Word timing</b><span>Songs with timed lines get word and syllable times</span></button>
                             <button role="menuitemradio" data-ai="both"><b>Lines + words</b><span>Songs with lyrics but no times get both in one run</span></button>
@@ -1807,26 +1841,6 @@
             <span id="setup-status-text"></span>
         </div>
 
-        <div id="override-bar-wrapper" style="display:none; flex-direction:column; gap:8px; margin-bottom:12px;">
-            <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; background:#111116; border:1px solid var(--border-color); border-radius:10px;">
-                <label style="margin:0; white-space:nowrap; font-size:0.82em; color:#a1a1aa;">Override all artists:</label>
-                <input type="text" id="override-artist-input" placeholder="Artist name" style="flex:1;">
-                <button id="override-artist-btn" class="btn-secondary btn-sm">Apply to All</button>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; background:#111116; border:1px solid var(--border-color); border-radius:10px;">
-                <label style="margin:0; white-space:nowrap; font-size:0.82em; color:#a1a1aa;">Override all albums:</label>
-                <input type="text" id="override-album-input" placeholder="Album name" style="flex:1;">
-                <button id="override-album-btn" class="btn-secondary btn-sm">Apply to All</button>
-            </div>
-        </div>
-
-        <div id="setup-filter-row" class="hidden" style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
-            <input type="text" id="setup-filter-input" placeholder="Filter by title, artist, or filename…" style="flex:1;">
-            <label class="settings-checkbox-label" style="white-space:nowrap;">
-                <input type="checkbox" id="setup-select-all-checkbox" style="width:auto; margin:0;">
-                Select all
-            </label>
-        </div>
         <div id="setup-bulk-action-bar" class="hidden" style="align-items:center; gap:10px; margin-bottom:10px; padding:10px 14px; background:rgba(221,95,141,0.08); border:1px solid rgba(221,95,141,0.3); border-radius:10px;">
             <span id="setup-bulk-selected-count" style="font-weight:700; color:var(--accent-color); white-space:nowrap;">0 selected</span>
             <div style="flex:1;"></div>
@@ -2510,9 +2524,9 @@
     // need them — hidden below a small threshold, shown once the list grows.
     const SETUP_FILTER_THRESHOLD = 6;
     function updateSetupFilterRowVisibility() {
-        const row = document.getElementById('setup-filter-row');
         const show = batchContainer.querySelectorAll('.batch-item').length >= SETUP_FILTER_THRESHOLD;
-        row.classList.toggle('hidden', !show);
+        document.getElementById('setup-select-all-label').classList.toggle('hidden', !show);
+        showOverrideBarIfNeeded();
         document.querySelectorAll('.batch-item-select-checkbox').forEach(cb => cb.classList.toggle('hidden', !show));
         if (!show) updateSetupBulkActionBar(); // hide the bulk bar too if it was showing
     }
@@ -2903,9 +2917,18 @@
         if (dragEnterCount === 0) dropOverlay.classList.add('hidden');
     });
 
-    uploadZoneWrapper.addEventListener('drop', async (e) => {
+    // The tiles sit under the last song once there are songs, so files dropped anywhere on the Setup page are added too.
+    let pageDragCount = 0;
+    const isFileDrag = (e) => !draggedBatchItem && !setupSection.classList.contains('hidden') && Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
+    document.addEventListener('dragenter', (e) => { if (!isFileDrag(e)) return; e.preventDefault(); pageDragCount++; document.body.classList.add('page-file-drag'); });
+    document.addEventListener('dragleave', (e) => { if (!isFileDrag(e)) return; pageDragCount = Math.max(0, pageDragCount - 1); if (!pageDragCount) document.body.classList.remove('page-file-drag'); });
+    document.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
+    document.addEventListener('drop', (e) => { if (isFileDrag(e)) onFilesDropped(e); else { pageDragCount = 0; document.body.classList.remove('page-file-drag'); } });
+    uploadZoneWrapper.addEventListener('drop', onFilesDropped);
+    async function onFilesDropped(e) {
         e.preventDefault(); e.stopPropagation();
-        dragEnterCount = 0;
+        dragEnterCount = 0; pageDragCount = 0;
+        document.body.classList.remove('page-file-drag');
         dropOverlay.classList.add('hidden');
         const dt = e.dataTransfer;
         if (!dt) return;
@@ -2942,7 +2965,7 @@
         if (permissionFailures > 0) {
             showToast(`${permissionFailures} file(s) did not get write permission from the browser, so those will download a tagged copy instead of editing in place when you embed tags later.`, 'warning');
         }
-    });
+    }
 
     // Recursively expands whatever was dropped (files, folders, or a mix)
     // into a flat { file, handle } list. `handle`, when present, is a
@@ -3109,7 +3132,13 @@
                 </div>
                 <div class="flex-row-center batch-item-header-actions card-header-divider" style="gap:8px; flex-shrink:0;">
                     <button class="btn-secondary btn-sm search-lyrics-btn" onclick="event.stopPropagation(); searchLyricsForBlock(${id})">⌕ Search Lyrics</button>
-                    <button class="btn-secondary btn-sm ai-btn dictate-lyrics-btn ${(window.lyrix && window.lyrix.dictateStart) ? '' : 'hidden'}" onclick="event.stopPropagation(); dictateLyricsForBlock(${id})" title="Listen to the song and write the lyrics from what is sung (for tracks with no lyrics online)">✦ Dictate Lyrics</button>
+                    <div class="pill-dd row-ai-pill ${(window.lyrix && window.lyrix.autoAlignStart) ? '' : 'hidden'}" onclick="event.stopPropagation(); setupAiRowClick(event)">
+                        <div class="ai-pill-row">
+                            <button class="btn-secondary btn-sm ai-btn row-ai-run" title="Runs on this song only. Click again while it runs to cancel.">✦ <span class="row-ai-label">${setupAiRowLabel()}</span></button>
+                            <button class="btn-secondary btn-sm ai-btn row-ai-mode" aria-haspopup="menu" aria-expanded="false" title="Choose what to do">▾</button>
+                        </div>
+                        <div class="pill-dd-menu hidden row-ai-menu" role="menu">${document.getElementById('setup-ai-mode-menu').innerHTML}</div>
+                    </div>
                     <button class="btn-secondary btn-sm import-lyrics-btn" onclick="event.stopPropagation(); triggerLyricsImport(${id})">↓ Import Lyrics File</button>
                     <button class="btn-secondary btn-danger btn-sm" onclick="event.stopPropagation(); removeTrackField(${id})">Remove</button>
                 </div>
@@ -3483,10 +3512,18 @@
         if (e.target.classList.contains('track-lyrics')) hideLyricRulesPanel();
     });
 
+    // With songs in the list: the song tools flyout shows, and the upload tiles move under the last song.
     function showOverrideBarIfNeeded() {
-        const bar = document.getElementById('override-bar-wrapper');
         const hasBlocks = document.querySelectorAll('.batch-item').length > 0;
-        bar.style.display = hasBlocks ? 'flex' : 'none';
+        const area = document.getElementById('upload-area');
+        document.getElementById('add-more-label').classList.toggle('hidden', !hasBlocks);
+        if (hasBlocks) document.getElementById('batch-table-wrapper').after(area);
+        else document.querySelector('#setup-section .setup-toolbar').before(area);
+        updateSetupPanel();
+    }
+    function updateSetupPanel() {
+        document.body.classList.toggle('setup-panel', !setupSection.classList.contains('hidden') && batchContainer.querySelector('.batch-item') !== null);
+        placeSidePanels();
     }
 
     document.getElementById('override-artist-btn').addEventListener('click', () => {
@@ -3985,7 +4022,7 @@
         document.body.classList.toggle('right-closed', !sidePanels.right);
         panelTabLeft.innerText = sidePanels.left ? '›' : '‹';     // arrow points the way the panel will move
         panelTabRight.innerText = sidePanels.right ? '‹' : '›';
-        panelTabLeft.title = panelTabLeft.ariaLabel = sidePanels.left ? 'Hide the track panel' : 'Show the track panel';
+        panelTabLeft.title = panelTabLeft.ariaLabel = sidePanels.left ? 'Hide the left panel' : 'Show the left panel';
         panelTabRight.title = panelTabRight.ariaLabel = sidePanels.right ? 'Hide the lyrics and stamps panel' : 'Show the lyrics and stamps panel';
         if (save) { try { localStorage.setItem(SIDE_PANELS_KEY, JSON.stringify(sidePanels)); } catch (_) { /* not critical */ } }
         placeSidePanels();
@@ -4007,6 +4044,7 @@
         setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
     }
     new MutationObserver(syncSidePanelsToStage).observe(document.getElementById('sync-section'), { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(updateSetupPanel).observe(setupSection, { attributes: true, attributeFilter: ['class'] });
     applySidePanels(false);
     syncSidePanelsToStage();
 
@@ -4841,7 +4879,7 @@
         };
         popMenu(e.clientX, e.clientY, [
             { label: '⌕ Search Lyrics', run: press('.search-lyrics-btn') },
-            ...(btn('.dictate-lyrics-btn:not(.hidden)') ? [{ label: '✦ Dictate Lyrics', run: press('.dictate-lyrics-btn') }] : []),
+            ...(btn('.row-ai-pill:not(.hidden)') ? [{ label: `✦ ${setupAiRowLabel()}`, run: press('.row-ai-run') }] : []),
             { label: '↓ Import Lyrics File', run: press('.import-lyrics-btn') },
             '-',
             { label: '▲ Move Up', run: move(-1) },
@@ -7694,10 +7732,7 @@
     // Demucs isolates the vocals and Whisper large-v3-turbo writes the lyrics; its own word
     // times become the line stamps. Lines it was unsure of are flagged for review.
     const DICTATION_CONFIDENCE_FLOOR = 0.6;
-    const massDictateBtn = document.getElementById('mass-dictate-btn');
-    const DICTATE_BATCH_LABEL = massDictateBtn.innerText;
     const dictationAvailable = isElectron && !!window.lyrix.dictateStart;
-    if (dictationAvailable) massDictateBtn.classList.remove('hidden');
     let dictateBusy = false;
 
     async function ensureDictationReady() {
@@ -7767,7 +7802,7 @@
     window.dictateLyricsForBlock = async function (id) {
         const block = document.getElementById('track-block-' + id);
         if (!block || !dictationAvailable) return;
-        const btn = block.querySelector('.dictate-lyrics-btn');
+        const btn = block.querySelector('.row-ai-label');
         if (dictateBusy) { alignCancelRequested = true; window.lyrix.autoAlignCancel(); showToast('Cancelling dictation…', 'info'); return; }
         if (alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
         if (typeof block.trackFileHandle !== 'string' || !block.trackFileHandle) { showToast('Dictation needs the audio file on disk.', 'warning'); return; }
@@ -7778,10 +7813,9 @@
         }
         const label = btn.innerText;
         dictateBusy = true; alignBusy = true; alignCancelRequested = false;
-        massDictateBtn.disabled = true;
         let res;
         try { res = await withHelperProgress((t) => { btn.innerText = `${t} (click to cancel)`; }, () => window.lyrix.dictateStart(block.trackFileHandle, helperOptions()), { title: 'Dictating lyrics', name: blockLabel(block) }); }
-        finally { dictateBusy = false; alignBusy = false; btn.innerText = label; massDictateBtn.disabled = false; }
+        finally { dictateBusy = false; alignBusy = false; btn.innerText = label; }
         if (!res.ok) {
             if (res.code === 'cancelled') showToast('Dictation cancelled.', 'info');
             else showToast(`Dictation failed: ${res.error}`, 'error', 9000);
@@ -7794,53 +7828,6 @@
             label: 'Undo', onClick: () => { restoreBlockLyrics(out.snapshot); showToast('Previous lyrics restored.', 'success'); }
         });
     };
-
-    massDictateBtn.addEventListener('click', async () => {
-        if (dictateBusy) { alignCancelRequested = true; window.lyrix.autoAlignCancel(); showToast('Cancelling dictation…', 'info'); return; }
-        if (alignBusy) { showToast('Auto-Align is busy — wait for it to finish or cancel it first.', 'info'); return; }
-        const blocks = Array.from(document.querySelectorAll('.batch-item'));
-        const targets = [], noAudio = [];
-        blocks.forEach(b => {
-            if (blockHasLyrics(b)) return;
-            if (typeof b.trackFileHandle !== 'string' || !b.trackFileHandle) { noAudio.push(b); return; }
-            targets.push(b);
-        });
-        if (!targets.length) { showToast(`No tracks need dictating${noAudio.length ? ` (${noAudio.length} without lyrics have no audio on disk)` : ''}. Tracks that already have lyrics are never touched here.`, 'info', 8000); return; }
-        if (!(await ensureDictationReady())) return;
-        const ok = await showConfirmModal(`This will dictate lyrics for ${targets.length} track${targets.length === 1 ? '' : 's'} that have none, one after another. Expect roughly 3–8 minutes each, and the computer will be busy meanwhile.${noAudio.length ? `\n\n${noAudio.length} more have no audio on disk and are skipped.` : ''}\n\nTracks that already have lyrics are not touched, and Undo all restores everything afterwards.`, { title: 'Dictate missing lyrics?', confirmText: `Dictate ${targets.length} track${targets.length === 1 ? '' : 's'}` });
-        if (!ok) return;
-
-        dictateBusy = true; alignBusy = true; alignCancelRequested = false;
-        const applied = [], failed = [];
-        let cancelled = false;
-        const bar = jobBar.start('Dictating lyrics', { total: targets.length, onCancel: () => { alignCancelRequested = true; window.lyrix.autoAlignCancel(); } });
-        try {
-            for (let n = 0; n < targets.length; n++) {
-                const block = targets[n];
-                if (!document.body.contains(block) || blockHasLyrics(block)) continue;
-                bar.item(blockLabel(block));
-                try {
-                    const prefix = `Track ${n + 1}/${targets.length}`;
-                    const res = await withHelperProgress((t) => { massDictateBtn.innerText = `${prefix} · ${t} (click to cancel)`; }, () => window.lyrix.dictateStart(block.trackFileHandle, helperOptions()));
-                    if (!res.ok) {
-                        if (res.code === 'cancelled' || alignCancelRequested) { cancelled = true; break; }
-                        failed.push({ label: blockLabel(block), error: res.error });
-                        if (res.code === 'helper_missing' || res.code === 'model_missing') break;
-                        continue;
-                    }
-                    if (!document.body.contains(block) || blockHasLyrics(block)) { failed.push({ label: blockLabel(block), error: 'it changed while dictating' }); continue; }
-                    if (!res.lines.some(l => l.text && l.text.trim())) { failed.push({ label: blockLabel(block), error: 'no singing was heard' }); continue; }
-                    applied.push(applyDictationToBlock(block, res));
-                } finally { bar.partDone(); }
-            }
-        } finally { dictateBusy = false; alignBusy = false; massDictateBtn.innerText = DICTATE_BATCH_LABEL; bar.end(); }
-        const flagged = applied.reduce((n, a) => n + a.flagged, 0);
-        let msg = `${cancelled ? 'Cancelled. ' : ''}Dictated ${applied.length} of ${targets.length} track${targets.length === 1 ? '' : 's'}${flagged ? `, ${flagged} lines flagged to double-check` : ''}.`;
-        if (failed.length) msg += ` Failed: ${failed.map(f => `${f.label} (${f.error})`).join('; ')}.`;
-        showToast(msg, failed.length ? 'warning' : 'success', 20000, applied.length ? {
-            label: 'Undo all', onClick: () => { applied.slice().reverse().forEach(a => restoreBlockLyrics(a.snapshot)); showToast('Previous lyrics restored.', 'success'); }
-        } : null);
-    });
 
     // ── Re-align just one line ───────────────────────────────────────────
     // Listens again to only the stretch between the nearest stamped lines either
@@ -8166,30 +8153,48 @@
     const setupAiGroup = document.getElementById('setup-ai-group');
     const setupAiRunBtn = document.getElementById('setup-ai-run-btn'), setupAiRunLabel = document.getElementById('setup-ai-run-label');
     const setupAiModeBtn = document.getElementById('setup-ai-mode-btn'), setupAiModeMenu = document.getElementById('setup-ai-mode-menu');
-    const SETUP_AI_LABELS = { line: 'Add Line Timing', words: 'Add Word Timing', both: 'Add Lines + Words', auto: 'Auto: Lyrics, Lines + Words' };
+    const SETUP_AI_LABELS = { dictate: 'Dictate Missing Lyrics', line: 'Add Line Timing', words: 'Add Word Timing', both: 'Add Lines + Words', auto: 'Auto: Lyrics, Lines + Words' };
     let setupAiBusy = false;
-    const setupAiModes = () => (fillWordsAvailable ? ['line', 'words', 'both', 'auto'] : ['line', 'auto']);
+    const setupAiModes = () => [...(dictationAvailable ? ['dictate'] : []), ...(fillWordsAvailable ? ['line', 'words', 'both', 'auto'] : ['line', 'auto'])];
+    // Every song row has the same pill; it shares the chosen mode and runs on that one song.
+    function setupAiRowLabel() { return { dictate: 'Dictate Lyrics', line: 'Line Timing', words: 'Word Timing', both: 'Lines + Words', auto: 'Auto' }[setupAiMode()]; }
     const setupAiMode = () => (setupAiModes().includes(settings.setupAiMode) ? settings.setupAiMode : setupAiModes()[0]);
     function updateSetupAiPill() {
         const mode = setupAiMode();
-        setupAiModeMenu.querySelectorAll('[data-ai]').forEach(b => {
+        document.querySelectorAll('#setup-ai-mode-menu [data-ai], .row-ai-menu [data-ai]').forEach(b => {
             b.classList.toggle('hidden', !setupAiModes().includes(b.dataset.ai));
             b.setAttribute('aria-checked', b.dataset.ai === mode ? 'true' : 'false');
         });
         if (!setupAiBusy) setupAiRunLabel.innerText = SETUP_AI_LABELS[mode];
+        if (!setupAiBusy && !dictateBusy) document.querySelectorAll('.row-ai-label').forEach(l => { l.innerText = setupAiRowLabel(); });
     }
-    function setSetupAiMenuOpen(open) {
-        if (open) document.querySelectorAll('.pill-dd-menu').forEach(m => { if (m !== setupAiModeMenu) m.classList.add('hidden'); });
-        setupAiModeMenu.classList.toggle('hidden', !open);
-        setupAiModeBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // Opens one Setup AI menu (the toolbar's, or a song row's) and closes the others; no menu closes them all.
+    function setSetupAiMenuOpen(open, menu = setupAiModeMenu) {
+        document.querySelectorAll('.pill-dd-menu').forEach(m => { if (!open || m !== menu) m.classList.add('hidden'); });
+        if (open) menu.classList.remove('hidden');
+        document.querySelectorAll('#setup-ai-mode-btn, .row-ai-mode').forEach(b => b.setAttribute('aria-expanded', open && b.parentElement.parentElement.contains(menu) ? 'true' : 'false'));
     }
     if (isElectron && window.lyrix.autoAlignStart) { setupAiGroup.classList.remove('hidden'); document.getElementById('setup-ai-divider').classList.remove('hidden'); }
     setupAiModeBtn.addEventListener('click', (e) => { e.stopPropagation(); setSetupAiMenuOpen(setupAiModeMenu.classList.contains('hidden')); });
-    setupAiModeMenu.addEventListener('click', (e) => {
-        const item = e.target.closest('[data-ai]'); if (!item) return;
+    function pickSetupAiMode(e) {
+        const item = e.target.closest('[data-ai]'); if (!item) return false;
         e.stopPropagation(); setSetupAiMenuOpen(false);
         settings.setupAiMode = item.dataset.ai; saveSettings(); updateSetupAiPill();
-    });
+        return true;
+    }
+    setupAiModeMenu.addEventListener('click', pickSetupAiMode);
+    // A song row's pill (its click does not reach the card, so the card does not fold).
+    window.setupAiRowClick = (e) => {
+        const pill = e.target.closest('.row-ai-pill'); if (!pill) return;
+        if (e.target.closest('.row-ai-menu')) { pickSetupAiMode(e); return; }
+        const menu = pill.querySelector('.row-ai-menu');
+        if (e.target.closest('.row-ai-mode')) { setSetupAiMenuOpen(menu.classList.contains('hidden'), menu); return; }
+        if (!e.target.closest('.row-ai-run')) return;
+        setSetupAiMenuOpen(false);
+        const block = pill.closest('.batch-item');
+        if (setupAiMode() === 'dictate' && !setupAiBusy) { dictateLyricsForBlock(block.id.replace('track-block-', '')); return; } // asks before replacing lyrics, and cancels on a second click
+        runSetupAi(setupAiMode(), [block]);
+    };
     document.addEventListener('click', () => setSetupAiMenuOpen(false));
     updateSetupAiPill();
 
@@ -8226,6 +8231,7 @@
         if (typeof block.trackFileHandle !== 'string' || !block.trackFileHandle) return { skip: 'no audio file on disk' };
         const lines = linesFromRaw(block.querySelector('.track-lyrics').value);
         const hasLyrics = lines.some(isSyncLine);
+        if (mode === 'dictate') return hasLyrics ? { skip: 'already has lyrics' } : { steps: ['dictate'] };
         const stamps = blockStamps(block).filter(st => Number.isFinite(st.time) && isSyncLine(lines[st.index]));
         const timed = stamps.length > 0, needWords = stamps.some(st => !(st.words && st.words.length));
         if (mode === 'line' || mode === 'both') {
@@ -8248,10 +8254,20 @@
     // Runs one song's steps; each step's result goes onto the card at once. Returns what it did.
     async function runSetupAiSteps(block, steps, bar, did) {
         const path = block.trackFileHandle, textNow = () => block.querySelector('.track-lyrics').value;
-        const stage = (t) => { setupAiRunLabel.innerText = `${t} (click to cancel)`; };
+        const rowLabel = block.querySelector('.row-ai-label');
+        const stage = (t) => { setupAiRunLabel.innerText = `${t} (click to cancel)`; if (rowLabel) rowLabel.innerText = `${t} (click to cancel)`; };
         while (steps.length) {
             if (alignCancelRequested) return { cancelled: true };
             const step = steps.shift();
+            if (step === 'dictate') {
+                const res = await withHelperProgress(stage, () => window.lyrix.dictateStart(path, helperOptions()));
+                if (!res.ok) return res.code === 'cancelled' || alignCancelRequested ? { cancelled: true } : { error: res.error };
+                if (textNow().trim()) return { error: 'it got lyrics while dictating' };
+                if (!res.lines.some(l => l.text && l.text.trim())) return { error: 'no singing was heard' };
+                const out = applyDictationToBlock(block, res);
+                did.lyrics++; did.flagged = (did.flagged || 0) + out.flagged;
+                continue;
+            }
             if (step === 'lyrics') {
                 bar.stage('Searching lyrics online', 0.02);
                 if ((await fetchLyricsForBlock(block)) === 'found') did.lyrics++;
@@ -8292,29 +8308,29 @@
         return { ok: true };
     }
 
-    setupAiRunBtn.addEventListener('click', async () => {
-        setSetupAiMenuOpen(false);
+    setupAiRunBtn.addEventListener('click', () => { setSetupAiMenuOpen(false); runSetupAi(setupAiMode(), setupBlocks()); });
+    // Runs a mode on the given songs (all of them from the toolbar, one from a song's row).
+    async function runSetupAi(mode, blocks) {
         if (setupAiBusy) { alignCancelRequested = true; window.lyrix.autoAlignCancel(); setupAiRunLabel.innerText = 'Cancelling…'; return; }
         if (alignBusy || dictateBusy) { showToast('Another AI job is running — wait for it to finish or cancel it first.', 'info'); return; }
         commitActiveInlineEditIfAny();
-        const mode = setupAiMode();
-        const blocks = setupBlocks();
         if (!blocks.length) { showToast('Add songs first.', 'warning'); return; }
+        const single = blocks.length === 1;
         const plans = blocks.map(b => ({ block: b, ...setupAiPlan(b, mode) }));
         const todo = plans.filter(p => p.steps), skipped = plans.filter(p => p.skip);
         const why = {}; skipped.forEach(p => { why[p.skip] = (why[p.skip] || 0) + 1; });
         const skipNote = Object.entries(why).map(([r, n]) => `${n} ${r}`).join(', ');
-        if (!todo.length) { showToast(`Nothing to do: every song is skipped (${skipNote}).`, 'info', 9000); return; }
-        if (!(await ensureAlignReady())) return;
-        if (mode !== 'line' && !wordMode()) {
+        if (!todo.length) { showToast(single ? `Nothing to do for ${blockLabel(blocks[0])}: ${skipped[0].skip}.` : `Nothing to do: every song is skipped (${skipNote}).`, 'info', 9000); return; }
+        if (!(await (mode === 'dictate' ? ensureDictationReady() : ensureAlignReady()))) return;
+        if (mode !== 'line' && mode !== 'dictate' && !wordMode()) {
             const ok = await showConfirmModal('Word timing is switched off in Settings, so word times would not be kept or exported. Switch to word timing (Enhanced LRC) and continue?', { title: 'Turn on word timing?', confirmText: 'Turn on and continue' });
             if (!ok) return;
             settings.timingMode = 'word'; saveSettings();
         }
         const count = (k) => todo.filter(p => p.steps[0] === k).length, n = (k, what) => `${count(k)} song${count(k) === 1 ? ' gets' : 's get'} ${what}`;
-        const plan = [count('lyrics') && n('lyrics', 'lyrics (searched online, else dictated), then times'), count('both') && n('both', 'line and word times'),
+        const plan = [count('dictate') && n('dictate', 'lyrics written from what is sung (roughly 3–8 minutes each)'), count('lyrics') && n('lyrics', 'lyrics (searched online, else dictated), then times'), count('both') && n('both', 'line and word times'),
             count('lines') && n('lines', 'line times'), count('words') && n('words', 'word times')].filter(Boolean);
-        const ok = await showConfirmModal(`${plan.join('\n')}${skipNote ? `\n\nSkipped: ${skipNote}.` : ''}\n\nOne song after another; each shows its result as soon as it is done. Undo all restores everything afterwards.`,
+        const ok = single || await showConfirmModal(`${plan.join('\n')}${skipNote ? `\n\nSkipped: ${skipNote}.` : ''}\n\nOne song after another; each shows its result as soon as it is done. Undo all restores everything afterwards.`,
             { title: `${SETUP_AI_LABELS[mode]} for ${todo.length} song${todo.length === 1 ? '' : 's'}?`, confirmText: 'Start' });
         if (!ok) return;
 
@@ -8338,14 +8354,15 @@
         const parts = [did.lyrics && `lyrics for ${did.lyrics}`, did.lines && `line times for ${did.lines}`, did.words && `word times for ${did.words}`].filter(Boolean);
         let msg = `${cancelled ? 'Cancelled. ' : ''}${parts.length ? `Added ${parts.join(', ')} song${did.lines + did.words + did.lyrics === 1 ? '' : 's'}.` : 'Nothing was added.'}`;
         if (skipNote) msg += ` Skipped: ${skipNote}.`;
+        if (did.flagged) msg += ` ${did.flagged} dictated line${did.flagged === 1 ? '' : 's'} flagged to double-check.`;
         if (failed.length) msg += ` Failed: ${failed.join('; ')}.`;
         showToast(msg, failed.length ? 'warning' : 'success', 20000, snaps.length ? {
-            label: 'Undo all', onClick: () => {
+            label: single ? 'Undo' : 'Undo all', onClick: () => {
                 snaps.slice().reverse().forEach(sn => { if (!document.body.contains(sn.block)) return; restoreBlockLyrics(sn); setBlockStamps(sn.block, sn.stamps, sn.flags); });
                 showToast('Previous lyrics and times restored.', 'success');
             }
         } : null);
-    });
+    }
 
     // ── Reviewing flagged lines ─────────────────────────────────────────
     function currentFlaggedLines() {
