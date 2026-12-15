@@ -397,6 +397,39 @@ def align_sections(model, slots, samples, offset=0.0, language='English', progre
 
 # ── Second pass: syllables ────────────────────────────────────────────────────
 
+MIN_WORD = 0.15     # shortest a word may be (seconds): the aligner's 0.08 s steps often leave "a", "in", "to" one step long, or none
+
+def widen_short_words(per_line, min_len=MIN_WORD):
+    """Gives every word at least min_len seconds, in place. A short word first takes the silence
+    after it, then before it, then borrows from whichever neighbour has the most to spare (never
+    taking a neighbour below min_len itself). Words never overlap and keep their order; a word
+    whose neighbours are too short to give anything stays as it was. Returns how many words grew."""
+    words = sorted((w for ws in per_line.values() for w in ws), key=lambda w: (w['start'], w['end']))
+    grown = 0
+    for i, w in enumerate(words):
+        need = min_len - (w['end'] - w['start'])
+        if need <= 1e-9:
+            continue
+        prev = words[i - 1] if i > 0 else None
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        before = w['end'] - w['start']
+        take = need if nxt is None else min(need, max(0.0, nxt['start'] - w['end']))
+        w['end'] += take; need -= take
+        take = min(need, w['start'] if prev is None else max(0.0, w['start'] - prev['end']))
+        w['start'] -= take; need -= take
+        spare = lambda v: max(0.0, (v['end'] - v['start']) - min_len) if v else 0.0
+        for v in sorted((x for x in (prev, nxt) if x), key=spare, reverse=True):
+            take = min(need, spare(v))
+            if take <= 0:
+                continue
+            if v is nxt and abs(v['start'] - w['end']) < 1e-6:
+                v['start'] += take; w['end'] += take; need -= take
+            elif v is prev and abs(v['end'] - w['start']) < 1e-6:
+                v['end'] -= take; w['start'] -= take; need -= take
+        grown += (w['end'] - w['start']) > before + 1e-9
+    return grown
+
+
 MIN_OVERLAP = 0.5    # the syllable pass must put a word at least half on top of where pass 1 did
 MIN_SYLLABLE = 0.03  # shortest syllable kept (seconds)
 

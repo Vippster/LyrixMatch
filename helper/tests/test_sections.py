@@ -221,3 +221,43 @@ class GuardTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WidenShortWords(unittest.TestCase):
+    def w(self, s, e, word='x'):
+        return {'word': word, 'start': s, 'end': e}
+
+    def spans(self, ws):
+        return [(round(x['start'], 3), round(x['end'], 3)) for x in ws]
+
+    def test_takes_silence_after_first(self):
+        ws = [self.w(1.0, 1.08, 'a'), self.w(1.5, 2.0)]
+        self.assertEqual(qwen_align.widen_short_words({0: ws}), 1)
+        self.assertEqual(self.spans(ws), [(1.0, 1.15), (1.5, 2.0)])
+
+    def test_then_silence_before(self):
+        ws = [self.w(0.5, 0.9), self.w(1.0, 1.0, 'a'), self.w(1.0, 1.6)]
+        qwen_align.widen_short_words({0: ws})
+        # the 0.1 s of silence before it, then 0.05 s from the longer neighbour after it
+        self.assertEqual(self.spans(ws), [(0.5, 0.9), (0.9, 1.05), (1.05, 1.6)])
+
+    def test_borrows_from_the_longer_neighbour_without_overlap(self):
+        ws = [self.w(0.0, 0.2), self.w(0.2, 0.28, 'in'), self.w(0.28, 1.0)]
+        qwen_align.widen_short_words({0: ws[:2], 1: ws[2:]})   # neighbours across lines count too
+        self.assertAlmostEqual(ws[1]['end'] - ws[1]['start'], 0.15)
+        self.assertEqual(self.spans(ws), [(0.0, 0.2), (0.2, 0.35), (0.35, 1.0)])
+
+    def test_never_takes_a_neighbour_below_the_minimum(self):
+        ws = [self.w(0.0, 0.16), self.w(0.16, 0.2, 'a'), self.w(0.2, 0.36)]
+        qwen_align.widen_short_words({0: ws})
+        for x in ws:
+            self.assertGreaterEqual(round(x['end'] - x['start'], 6), 0.04)
+        self.assertGreaterEqual(round(ws[0]['end'] - ws[0]['start'], 6), 0.15)
+        self.assertGreaterEqual(round(ws[2]['end'] - ws[2]['start'], 6), 0.15)
+        for a, b in zip(ws, ws[1:]):
+            self.assertLessEqual(a['end'], b['start'] + 1e-9)
+
+    def test_long_words_untouched(self):
+        ws = [self.w(0.0, 0.5), self.w(0.5, 0.9)]
+        self.assertEqual(qwen_align.widen_short_words({0: ws}), 0)
+        self.assertEqual(self.spans(ws), [(0.0, 0.5), (0.5, 0.9)])
