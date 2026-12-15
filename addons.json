@@ -27,8 +27,8 @@
    "zip": [
     {
      "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.5.0/lyrixmatch-ai-runtime-cpu.zip",
-     "size": 241617515,
-     "sha256": "5b7e69cd8127a33d9f96ca1a80a183d9107438cdee1dadab2b20cde25cbf8243"
+     "size": 244703157,
+     "sha256": "84deba085667d1fc450d0a3dffc24df799fd195bb4c434326077e600a2f1829a"
     }
    ],
    "wheels": [
@@ -66,8 +66,8 @@
    "zip": [
     {
      "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.5.0/lyrixmatch-ai-runtime-nvidia.zip",
-     "size": 241619564,
-     "sha256": "bd24c72dd4717c39bd632163cccb02e4ece02fc7daeb854bf0ef6e3c4d3ed93e"
+     "size": 244704662,
+     "sha256": "19249f5e9c3b4d016f272176a849e766548eb8e3d06697f4efb8813a5f5ff2b4"
     }
    ],
    "wheels": [
