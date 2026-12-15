@@ -367,11 +367,14 @@ def fill_words(lines, asr_words, duration=None, min_matched=0.5, per_line=None):
         span = max(0.1, t1 - t0)
         display = _display_words(line['text'])
         line_tokens = tokenize(line['text'])
-        source = flatten(per_line[line['index']]) if per_line is not None and line['index'] in per_line else heard
-        # Heard tokens inside this line's slot, flattened with their word's times.
+        own = per_line is not None and line['index'] in per_line
+        source = flatten(per_line[line['index']]) if own else heard
+        # Heard tokens inside this line's slot, flattened with their word's times. Words a forced
+        # aligner found for this very line are all kept, wherever it heard them: they are already
+        # known to be this line's (the clamps below still keep them inside the line).
         win_tokens, win_times, win_ends = [], [], []
         for toks, s, e in source:
-            if t0 - FILL_LEAD <= s < t1:
+            if own or t0 - FILL_LEAD <= s < t1:
                 for tok in toks:
                     win_tokens.append(tok)
                     win_times.append(s)

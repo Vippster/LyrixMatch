@@ -17,7 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from matcher import align_lines, split_into_lines, hallucination_kind, fill_words, fill_slots
-from onsets import snap_lines, drop_silent_words
+from onsets import snap_lines, drop_silent_words, guard_words
 
 global WINDOW, CACHE_DIR, DEVICE, VOCALS_PATH, VOCAL_SAMPLES, SNAP
 WINDOW = None        # (start, end) seconds when only part of the song is processed
@@ -683,7 +683,7 @@ def qwen_word_pass(args, lines, samples):
     slots = fill_slots(lines, duration)
     language = qwen_align.language_name(args.language)
     attempts = ['cuda', 'cpu'] if torch_cuda() else ['cpu']
-    per_line, failures, last_err, aligner = None, 0, None, None
+    per_line, failures, last_err, aligner, sections = None, 0, None, None, False
     for device in attempts:
         model = None
         try:
@@ -692,9 +692,18 @@ def qwen_word_pass(args, lines, samples):
             model = qwen_align.load_aligner(args.aligner_dir, device)
             log('Qwen3 aligner loaded')
             emit({'type': 'progress', 'stage': 'aligning', 'percent': 0})
-            per_line, failures = qwen_align.align_slots(
-                model, slots, samples, offset, language,
-                progress=lambda p: emit({'type': 'progress', 'stage': 'aligning', 'percent': p}))
+            report = lambda p: emit({'type': 'progress', 'stage': 'aligning', 'percent': p})
+            # Sections need the aligner's own scores (the real Qwen3 aligner has them; a stand-in
+            # that only offers align() is timed one line at a time).
+            sections = getattr(args, 'word_align', 'sections') != 'lines' and (
+                hasattr(model, 'model') or hasattr(model, 'timestamp_logprobs'))
+            if not sections:
+                per_line, failures = qwen_align.align_slots(model, slots, samples, offset, language, progress=report)
+            else:
+                per_line, failures, stats = qwen_align.align_sections(model, slots, samples, offset, language, progress=report)
+                log(f"aligned {stats['sections']} section(s), stamps {stats['shift']:+.2f} s from the singing; "
+                    f"{stats['undecided']} of {stats['timestamps']} word edges left to their neighbours; "
+                    f"{stats['relined']} line(s) re-aligned on their own")
             if slots and failures and not per_line:
                 raise RuntimeError(f'none of the {failures} lines could be aligned')
             USED['align'] = device
@@ -719,8 +728,22 @@ def qwen_word_pass(args, lines, samples):
         raise AlignFailed(f'The Qwen3 word aligner failed: {last_err}')
     if failures:
         log(f'{failures} line(s) could not be aligned; their words will be spaced evenly')
+    guarded = 0
+    if sections:
+        try:
+            guarded, ended = guard_words(per_line, samples, offset)
+            log(f'silence guard moved {guarded} word start(s); {ended} line end(s) set from the vocals')
+        except Exception as e:
+            log(f'silence guard skipped: {e}')
     emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
     result = fill_words(lines, [], duration, per_line=per_line)
+    if sections:
+        # Where the aligner heard each line start. Line times are kept as they are; this is only
+        # reported, so the app can tell when a stamp is off from the singing (and could offer to move it).
+        for r in result:
+            ws = per_line.get(r['index'])
+            if ws and not r['estimated']:
+                r['heardTime'] = round(ws[0]['start'], 3)
     syllable_words = 0
     if args.syllables:
         # Second pass: syllables inside multi-syllable words. Anything that goes wrong here only
@@ -823,6 +846,8 @@ def main():
     ap.add_argument('--aligner', choices=['whisper', 'qwen3'], default='whisper', help='with --fill-words: what times the words')
     ap.add_argument('--aligner-dir', help='with --aligner qwen3: folder holding Qwen3-ForcedAligner-0.6B')
     ap.add_argument('--syllables', action='store_true', help='with --aligner qwen3: also time the syllables inside words')
+    ap.add_argument('--word-align', choices=['sections', 'lines'], default='sections',
+                    help='with the Qwen3 aligner: sections = runs of lines in one pass, decoded together (default); lines = one line slot at a time (2.1.x)')
     ap.add_argument('--then-words', action='store_true', help='after timing the lines, time their words with --aligner-dir (Qwen3) on the same vocals')
     ap.add_argument('--qwen-check', metavar='DIR', help='build check: load the Qwen3 aligner from DIR and align a test clip')
     args = ap.parse_args()

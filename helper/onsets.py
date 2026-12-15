@@ -80,6 +80,81 @@ def snap_lines(lines, samples, offset=0.0, before=0.5, after=0.8, min_shift=0.04
     return moved
 
 
+GUARD_DB = 25.0       # a word starting this far under the loudest singing around it is in silence
+GUARD_WINDOW = 2.0    # ... "around it": this many seconds, centred on the word
+END_DB = 18.0         # a line's singing has stopped once the vocal is this far under its last word's peak
+END_PEAK_WINDOW = 0.25
+END_HOLD = 0.12       # ... and stays there this long
+END_MAX = 2.5         # a line's last word runs at most this long
+END_GAP = 0.12        # and stops this far short of the next line's first word
+
+
+def guard_start(db, t, cap, offset=0.0):
+    """Silence guard: if the vocal at `t` is more than GUARD_DB under the loudest frame within
+    GUARD_WINDOW/2 of it, move `t` forward to the first frame that is loud enough (never past `cap`).
+    Aligners put a word early when the singer comes in late; the singing itself says where it starts."""
+    if len(db) == 0:
+        return t
+    f0 = int((t - offset) * 100)
+    if f0 < 0 or f0 >= len(db):
+        return t
+    half = int(GUARD_WINDOW * 50)
+    peak = float(db[max(0, f0 - half):min(len(db), f0 + half)].max())
+    floor = peak - GUARD_DB
+    if db[f0] >= floor:
+        return t
+    stop = min(len(db), int(np.ceil((cap - offset) * 100)))
+    for f in range(f0, stop):
+        if db[f] >= floor:
+            return f / 100.0 + offset
+    return t
+
+
+def quiet_after(db, t, limit, offset=0.0):
+    """Where the singing that starts at `t` stops: the first frame from which the vocal stays END_DB
+    under the peak of the END_PEAK_WINDOW after `t` for END_HOLD. `limit` if it never does."""
+    if len(db) == 0:
+        return limit
+    f0 = max(0, int((t - offset) * 100))
+    if f0 >= len(db):
+        return limit
+    peak = float(db[f0:min(len(db), f0 + int(END_PEAK_WINDOW * 100))].max())
+    hold = int(round(END_HOLD * 100))
+    run = 0
+    for f in range(f0 + hold, min(len(db), int(np.ceil((limit - offset) * 100)))):
+        run = run + 1 if db[f] < peak - END_DB else 0
+        if run >= hold:
+            return (f - run + 1) / 100.0 + offset
+    return limit
+
+
+def guard_words(per_line, samples, offset=0.0):
+    """Applies the silence guard to every word start and ends each line's last word where its
+    singing stops. per_line: {line index: [{"word","start","end"}]} in song seconds (changed in
+    place). Returns (starts moved, line ends set)."""
+    db = loudness_db(samples)
+    if len(db) == 0 or np.percentile(db, 95) - np.percentile(db, 10) < 12:
+        return 0, 0
+    lines = sorted((ws for ws in per_line.values() if ws), key=lambda ws: ws[0]['start'])
+    moved = ended = 0
+    for k, ws in enumerate(lines):
+        for i, w in enumerate(ws):
+            cap = ws[i + 1]['start'] if i + 1 < len(ws) else w['end']
+            s = guard_start(db, w['start'], max(cap, w['start']), offset)
+            if s != w['start']:
+                moved += 1
+                w['start'] = s
+                w['end'] = max(w['end'], s)
+        last = ws[-1]
+        limit = last['start'] + END_MAX
+        if k + 1 < len(lines):
+            limit = min(limit, lines[k + 1][0]['start'] - END_GAP)
+        if limit > last['start']:
+            last['end'] = max(last['start'], quiet_after(db, last['start'], limit, offset))
+            ended += 1
+    return moved, ended
+
+
 def drop_silent_words(words, samples, min_voiced=0.3, offset=0.0):
     """Remove words that sit where the isolated vocals are silent. Whisper invents text ("thank you",
     caption credits) over instrumentals; real singing always has vocal energy under it.
