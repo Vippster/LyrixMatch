@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node tools/check-main.js && cd helper && python -m unittest discover -s tests",
+    "test": "node tools/check-main.js && node tools/check-addons.js && cd helper && python -m unittest discover -s tests",
     "build:helper": "cd helper && py -3.12 build_helper.py",
     "dist": "electron-builder --win",
     "dist:dir": "electron-builder --win --dir"

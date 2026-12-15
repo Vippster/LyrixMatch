@@ -1,5 +1,5 @@
 {
- "version": "2.0.0",
+ "version": "2.1.2",
  "packs": {
   "line": {
    "title": "Line timing",
@@ -26,9 +26,9 @@
    "variant": "cpu",
    "zip": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-cpu.zip",
-     "size": 241603636,
-     "sha256": "a65dd3bacccd43a4addead9ed3d63935464ff37eb14c84249e29b166c6ac2825"
+     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.2.0/lyrixmatch-ai-runtime-cpu.zip",
+     "size": 241617488,
+     "sha256": "78fed38ebf4b83165bb98836bdbb047744d99ff32a46109dbbadce37e042ca5b"
     }
    ],
    "wheels": [
@@ -44,7 +44,18 @@
       "curand64_10.dll",
       "nvrtc64_120_0.alt.dll",
       "nvperf_host.dll"
-     ]
+     ],
+     "files": {
+      "c10.dll": "6337930e5825b830242d8470577b52fb333e02926d5b7608221ac6a2a813a57c",
+      "libiomp5md.dll": "de6d18b2dec5811f7932950282a4c8218c5f287db04ff320dcbaa74733d6fcce",
+      "libiompstubs5md.dll": "c477314c1b489c75455b9738452760cd275a254822762079e001e27f79eb25cb",
+      "shm.dll": "6a98ce447e49bd3cb5d1c87790193de4bd24b4811694eca9342f27bb5fc84ce5",
+      "torch.dll": "276fabc182514d5b09b708d90994a2ce84980a0dd89999ffc555cb58b8eb210d",
+      "torch_cpu.dll": "420caca3c1b198126dc74487a5525356c789b473749f5079e8f14c142a3a53da",
+      "torch_global_deps.dll": "1f0e049098512be5edad11cab57587453aea05f96868d0491a8e96711037f44f",
+      "torch_python.dll": "5539b241a5ca8a9a5403c789cf2c468966e4e03284f5b5e1efc6a30415b4ace7",
+      "uv.dll": "fa569e682fc5fb7a8eb94c6829af9f30a569748dbbc6bce39735d48bc960bcf8"
+     }
     }
    ]
   },
@@ -54,9 +65,9 @@
    "variant": "nvidia",
    "zip": [
     {
-     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.0.0/lyrixmatch-ai-runtime-nvidia.zip",
-     "size": 241605765,
-     "sha256": "4ecdb5b8beeb94ceb09b1d98e8faa78a1e6951729160c8ebb9d89ba967755a2b"
+     "url": "https://github.com/Vippster/LyrixMatch/releases/download/v2.2.0/lyrixmatch-ai-runtime-nvidia.zip",
+     "size": 241618572,
+     "sha256": "c236d56cabd2f319033113fe0db73da8b8cf75c8177506bdb0a4d20460a96edc"
     }
    ],
    "wheels": [
@@ -72,7 +83,42 @@
       "curand64_10.dll",
       "nvrtc64_120_0.alt.dll",
       "nvperf_host.dll"
-     ]
+     ],
+     "files": {
+      "c10.dll": "fdf64f82ccf1bd27e530f922064adbdc7fccbf4d96d90e79cb413ba0c9fbcda6",
+      "c10_cuda.dll": "fc492e9057e3874986c182ab4a9b4357bde20f9a62d9778eee371d0651c7c5a4",
+      "caffe2_nvrtc.dll": "9616a5dcd14fc75ca52ceae2009ca01fec4a0f299e2a58486ee337d9d476da21",
+      "cublas64_12.dll": "01d8172b25d8e2d2cb6a276e76e719f5908c6124f484c8c8ca310fbe7b6634f3",
+      "cublasLt64_12.dll": "0d59d264782cec2782b9ac72483e53c9ba485a9d3a1e19b34071a17b8152102e",
+      "cudart64_12.dll": "d954ca542b3b6bcf03cc2b798a7d00051501cf734ca751050e986af505cf9dad",
+      "cudnn64_9.dll": "9edbcdff73b0af070eb160b2ce66e59feca04aa017351d8eedcc5e8e149967d2",
+      "cudnn_adv64_9.dll": "f202e8ff36209ac4292fe2ef79d4539487495b3b948f0c978cc63298f43a1850",
+      "cudnn_cnn64_9.dll": "3f03dec3b81f137f049e1d1c06ff469248eef54ff9424b3b9045fc0f69559d1a",
+      "cudnn_engines_precompiled64_9.dll": "ebc2c1f74366b029a4350f7f9a3b109ccd5aa9b4ae02527950793dd29f7b74fb",
+      "cudnn_engines_runtime_compiled64_9.dll": "93ab6351ca0f2b6ca842f83d284e56c427525778c14657229801a13cf8121bd8",
+      "cudnn_graph64_9.dll": "a933efeb280a3252297f92d79f7e83003bcbc6f665872d11645d1dbbab9cb598",
+      "cudnn_heuristic64_9.dll": "458175f12771a35de0ea39c04250d727c2424d42a7ffe0bc987ae81204748fba",
+      "cudnn_ops64_9.dll": "851d8f4191a24b322b0be738d191a3159455f0da4db47a19f5cc7ad6e55edf61",
+      "cufft64_11.dll": "cf3fdfe46470f694f9a1a6895ea2deb57d49059d08acfe5e12769ab3fcdc5320",
+      "cufftw64_11.dll": "07a6b785dbc1e3da5405a36599528f9ab7498ab4cd345a396d90aa0e4216a0c7",
+      "cupti64_2024.3.2.dll": "d7e6611b2f7aa8785176d3157940af41cb973ace0c4071b135f55defcd40d51b",
+      "cusolver64_11.dll": "ff4189c2c50ac95bde19cab8e0ae00587ffaeb4bfecb94a028da052a8d2686a1",
+      "cusparse64_12.dll": "dffd92820ed8f36cd11f59aec998a7b8fb357a87c014496c193dde8b082b7b33",
+      "libiomp5md.dll": "de6d18b2dec5811f7932950282a4c8218c5f287db04ff320dcbaa74733d6fcce",
+      "libiompstubs5md.dll": "c477314c1b489c75455b9738452760cd275a254822762079e001e27f79eb25cb",
+      "nvJitLink_120_0.dll": "8bdfe39adb72bf4fd7ed665dc242df1e48da015b641651183d35e9a7db76abe8",
+      "nvToolsExt64_1.dll": "0fe54f1b80ad3e44da2a3d9f0956e7c3903029d6319689ce1c4068f7a20932f3",
+      "nvrtc-builtins64_126.dll": "49b2d9298a97425f32bd74767ed784d702c2831a132459e254b49144ecf23c02",
+      "nvrtc64_120_0.dll": "01700cdf0f7f566439260201a8b7ee57f914b56f639770f83feb0d1f2a078567",
+      "shm.dll": "029fad16c52db202c95785d1a0e9fcbf4cf65dc39ab2235ffc67c191d4ff9d36",
+      "torch.dll": "81ba9a0b3f720b4687a3907ad5c06e3d429537e503f1fc71856f68cb34875e07",
+      "torch_cpu.dll": "d8c4d9202bcbeedd7f506825625445ad32db5c3ca94336a364974e14beb08f40",
+      "torch_cuda.dll": "3a82f80a952808cbca44fb75737ef7ce51bdcc912e4c502763f3fc7ca4ec6780",
+      "torch_global_deps.dll": "a75a061debbc066df38f50a5b2cbdafece273be4ea0ea776201237a8ffcb60c4",
+      "torch_python.dll": "109b7266115e79dc64a40355874cd88869e6bebc583ab0a0e188697f989783e6",
+      "uv.dll": "fa569e682fc5fb7a8eb94c6829af9f30a569748dbbc6bce39735d48bc960bcf8",
+      "zlibwapi.dll": "1f047faec08d9a35c304fb4a7cf13853589359a8f7cbfdd48c5d5807712dcf05"
+     }
     }
    ]
   },

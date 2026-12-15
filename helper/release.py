@@ -36,7 +36,8 @@ WHISPER_REPO = 'dropbox-dash/faster-whisper-large-v3-turbo'  # faster-whisper's 
 HF_SKIP = {'.gitattributes', 'README.md'}
 # Left out of the runtime zip: these come from PyTorch's wheel instead (torch/lib), or are a spare
 # cuDNN loader CTranslate2 ships (it finds cuDNN in torch/lib, see align.add_cuda_library_paths).
-NOT_IN_ZIP = (os.path.join('_internal', 'torch', 'lib') + os.sep, os.path.join('_internal', 'ctranslate2', 'cudnn64_9.dll'))
+TORCH_LIB = os.path.join('_internal', 'torch', 'lib')
+NOT_IN_ZIP = (TORCH_LIB + os.sep, os.path.join('_internal', 'ctranslate2', 'cudnn64_9.dll'))
 DEMUCS = ('https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th',
           'hub/checkpoints/955717e8-8726e21a.th')
 
@@ -98,8 +99,10 @@ def hf_files(repo, local_dir):
     return out
 
 
-def torch_wheel(variant):
-    """PyTorch's own wheel for this build, from its index page (which carries the SHA-256)."""
+def torch_wheel(variant, lib_dir):
+    """PyTorch's own wheel for this build, from its index page (which carries the SHA-256).
+    files: the SHA-256 of each DLL the app takes from it, from our build's torch/lib (pip installs
+    the wheel's files unchanged), so an app update can keep a runtime's DLLs that already match."""
     index, tag = TORCH_INDEX[variant], 'cu126' if variant == 'gpu' else 'cpu'
     name = f'torch-{TORCH_VERSION}%2B{tag}-cp312-cp312-win_amd64.whl'
     with urllib.request.urlopen(f'{index}/torch/') as r:
@@ -109,7 +112,8 @@ def torch_wheel(variant):
     with urllib.request.urlopen(urllib.request.Request(url, method='HEAD')) as r:
         size = int(r.headers['Content-Length'])
     return [{'url': url, 'size': size, 'sha256': sha, 'from': 'torch/lib/', 'pattern': '*.dll',
-             'to': 'lyrix-align/_internal/torch/lib', 'skip': list(UNUSED_TORCH_DLLS)}]
+             'to': 'lyrix-align/_internal/torch/lib', 'skip': list(UNUSED_TORCH_DLLS),
+             'files': {f: sha256(os.path.join(lib_dir, f)) for f in sorted(os.listdir(lib_dir)) if f.lower().endswith('.dll')}}]
 
 
 def main():
@@ -134,10 +138,10 @@ def main():
         'parts': {
             'runtime-cpu': {'title': 'AI runtime (any PC)', 'dest': 'runtime', 'variant': 'cpu',
                             'zip': zip_part('lyrixmatch-ai-runtime-cpu', os.path.join(HERE, 'dist-cpu', 'lyrix-align'), 'lyrix-align', base, NOT_IN_ZIP),
-                            'wheels': torch_wheel('cpu')},
+                            'wheels': torch_wheel('cpu', os.path.join(HERE, 'dist-cpu', 'lyrix-align', TORCH_LIB))},
             'runtime-nvidia': {'title': 'AI runtime (NVIDIA graphics card)', 'dest': 'runtime', 'variant': 'nvidia',
                                'zip': zip_part('lyrixmatch-ai-runtime-nvidia', os.path.join(HERE, 'dist', 'lyrix-align'), 'lyrix-align', base, NOT_IN_ZIP),
-                               'wheels': torch_wheel('gpu')},
+                               'wheels': torch_wheel('gpu', os.path.join(HERE, 'dist', 'lyrix-align', TORCH_LIB))},
             'whisper-turbo': {'title': 'Whisper large-v3-turbo (speech)', 'dest': 'models/whisper-turbo',
                               'files': hf_files(WHISPER_REPO, os.path.join(MODEL, 'whisper-turbo'))},
             'demucs': {'title': 'Demucs htdemucs (vocals)', 'dest': 'models/demucs',

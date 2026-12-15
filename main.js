@@ -648,14 +648,23 @@ const { once } = require('events');
 let addonsAbort = null;
 
 function addonsManifest() {
-  return JSON.parse(fsSync.readFileSync(path.join(__dirname, 'addons.json'), 'utf8'));
+  // LYRIX_ADDONS_JSON: a test manifest (tools/check-addons.js); development copies only.
+  const file = (!app.isPackaged && process.env.LYRIX_ADDONS_JSON) || path.join(__dirname, 'addons.json');
+  return JSON.parse(fsSync.readFileSync(file, 'utf8'));
 }
 const runtimeVariantFile = () => path.join(addonsRoot(), 'runtime', 'variant.txt');
+// The installed runtime keeps the SHA-256 of the zip it came from, so a newer helper in addons.json is noticed.
+const runtimeStampFile = () => path.join(addonsRoot(), 'runtime', 'zip.sha256');
+const zipStamp = (part) => (part.zip || []).map((f) => f.sha256).join('\n');
 function addonsInstalled() {
-  let variant = null;
+  let variant = null, stamp = null;
   try { variant = fsSync.readFileSync(runtimeVariantFile(), 'utf8').trim(); } catch { /* not from an add-on */ }
+  try { stamp = fsSync.readFileSync(runtimeStampFile(), 'utf8').trim(); } catch { /* installed before 2.2.0: no stamp */ }
+  const want = variant && addonsManifest().parts[`runtime-${variant}`];
   return {
     runtime: !!resolveAlignHelper(), runtimeVariant: variant,
+    // A runtime with no variant is a development build or an old all-in-one install: nothing to update.
+    runtimeCurrent: !variant || (!!want && stamp === zipStamp(want)),
     'whisper-turbo': whisperInstalled(), demucs: demucsWeightsInstalled(), 'qwen3-forced-aligner': qwenAlignerInstalled(),
   };
 }
@@ -712,10 +721,28 @@ function runTar(args) {
   });
 }
 
+// Wheels whose DLLs are already installed in dest with the SHA-256s addons.json lists (f.files), so a
+// runtime update can keep them instead of downloading PyTorch again (2.6 GB for NVIDIA).
+async function reusableWheels(dest, part, key, progress) {
+  const keep = new Set();
+  for (const f of part.wheels || []) {
+    if (!f.files) continue;
+    progress({ part: key, stage: 'checking' });
+    const dir = path.join(dest, f.to);
+    let ok = true;
+    for (const [name, sha] of Object.entries(f.files)) {
+      if (!fsSync.existsSync(path.join(dir, name)) || (await sha256File(path.join(dir, name))) !== sha) { ok = false; break; }
+    }
+    if (ok) keep.add(f);
+  }
+  return keep;
+}
+
 async function installPart(key, part, signal, progress) {
   const root = addonsRoot(), dl = path.join(root, 'downloads'), staging = path.join(root, 'staging', key);
   await fs.mkdir(dl, { recursive: true });
-  const files = partFiles(key, part);
+  const keep = await reusableWheels(path.join(root, part.dest), part, key, progress);
+  const files = partFiles(key, part).filter((x) => !(x.wheel && keep.has(x.f)));
   const total = files.reduce((n, x) => n + x.f.size, 0);
   let done = 0;
   for (const { name, f } of files) {
@@ -752,7 +779,18 @@ async function installPart(key, part, signal, progress) {
     await fs.mkdir(path.dirname(to), { recursive: true });
     await withRetry(() => fs.copyFile(path.join(dl, name), to));
   }
-  if (part.variant) await fs.writeFile(path.join(staging, 'variant.txt'), part.variant);
+  // Kept wheels: hard links to the installed DLLs (no copy, no extra space); the old folder goes below.
+  for (const f of keep) {
+    const from = path.join(root, part.dest, f.to), to = path.join(staging, f.to);
+    await fs.mkdir(to, { recursive: true });
+    for (const name of Object.keys(f.files)) {
+      await fs.link(path.join(from, name), path.join(to, name)).catch(() => fs.copyFile(path.join(from, name), path.join(to, name)));
+    }
+  }
+  if (part.variant) {
+    await fs.writeFile(path.join(staging, 'variant.txt'), part.variant);
+    await fs.writeFile(path.join(staging, 'zip.sha256'), zipStamp(part));
+  }
   // Swap in: the old copy (if any) is moved aside first and deleted only once the new one is in place.
   const dest = path.join(root, part.dest), old = dest + '.old';
   await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -787,7 +825,7 @@ ipcMain.handle('addons-install', async (event, packs, variant) => {
   if (!['cpu', 'nvidia'].includes(variant) || !packs.every((p) => manifest.packs[p])) return { ok: false, error: 'Unknown add-on.' };
   const installed = addonsInstalled();
   const keys = [...new Set(packs.flatMap((p) => packParts(manifest, p, variant)))]
-    .filter((k) => (k.startsWith('runtime-') ? installed.runtimeVariant !== variant || !installed.runtime : !installed[k]));
+    .filter((k) => (k.startsWith('runtime-') ? installed.runtimeVariant !== variant || !installed.runtime || !installed.runtimeCurrent : !installed[k]));
   addonsAbort = new AbortController();
   const send = (msg) => { if (!event.sender.isDestroyed()) event.sender.send('addons-progress', msg); };
   try {

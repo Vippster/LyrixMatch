@@ -7259,16 +7259,19 @@
         for (const [id, pack] of Object.entries(manifest.packs)) {
             const parts = [...(pack.needs ? manifest.packs[pack.needs].parts : []), ...pack.parts];
             const missing = parts.filter(k => !has(k));
+            // An installed helper older than this version's addons.json: only the helper is replaced.
+            const stale = !missing.length && pack.parts.includes('runtime') && !installed.runtimeCurrent;
             const row = document.createElement('div');
             row.className = 'engine-row';
             row.innerHTML = `<div class="engine-info"><div class="engine-name"></div><div class="engine-meta"></div></div><div class="engine-actions"><span class="engine-meta"></span><button class="btn-secondary btn-sm"></button></div>`;
             row.querySelector('.engine-name').textContent = pack.title;
             row.querySelector('.engine-info .engine-meta').textContent = pack.about + ' ' + pack.parts.map(k => manifest.parts[key(k)].title).join(', ') + (pack.needs ? ` (needs ${manifest.packs[pack.needs].title})` : '') + '.';
-            row.querySelector('.engine-actions .engine-meta').textContent = missing.length ? `${fmtSize(missing.reduce((n, k) => n + size(k), 0))} download` : '✓ Installed';
+            row.querySelector('.engine-actions .engine-meta').textContent = missing.length ? `${fmtSize(missing.reduce((n, k) => n + size(k), 0))} download`
+                : stale ? `New helper · ${fmtSize(size('runtime'))}` : '✓ Installed';
             const btn = row.querySelector('button');
-            btn.textContent = missing.length ? 'Install' : 'Remove';
+            btn.textContent = missing.length ? 'Install' : stale ? 'Update' : 'Remove';
             btn.disabled = addonsBusy;
-            btn.addEventListener('click', () => (missing.length ? installAddons(pack.needs ? [pack.needs, id] : [id]) : removeAddon(id, manifest)));
+            btn.addEventListener('click', () => (missing.length || stale ? installAddons(pack.needs ? [pack.needs, id] : [id]) : removeAddon(id, manifest)));
             addonsListEl.appendChild(row);
         }
         document.getElementById('addons-root').innerText = `Installed in ${root}`;
@@ -7278,12 +7281,13 @@
         addonsBusy = true; addonsCancelBtn.classList.remove('hidden');
         await renderAutoAlignSection();
         const stop = window.lyrix.onAddonsProgress((m) => {
-            addonsProgressEl.innerText = m.stage === 'installing' ? `Installing ${m.part}…` : `Downloading ${m.part}: ${fmtSize(m.done)} of ${fmtSize(m.total)}`;
+            addonsProgressEl.innerText = m.stage === 'installing' ? `Installing ${m.part}…` : m.stage === 'checking' ? `Checking the installed PyTorch files (${m.part})…`
+                : `Downloading ${m.part}: ${fmtSize(m.done)} of ${fmtSize(m.total)}`;
         });
         let res;
         try { res = await window.lyrix.addonsInstall(packs, addonsVariantEl.value); }
         finally { stop(); addonsBusy = false; addonsCancelBtn.classList.add('hidden'); addonsProgressEl.innerText = ''; }
-        if (res.ok) showToast(res.installed.length ? 'AI add-ons installed.' : 'Already installed.', 'success');
+        if (res.ok) showToast(res.installed.length ? (res.installed.length === 1 && res.installed[0].startsWith('runtime-') ? 'AI helper updated.' : 'AI add-ons installed.') : 'Already installed.', 'success');
         else showToast(res.error, res.cancelled ? 'info' : 'error', 9000);
         gpuInfoRequested = false; // the runtime may have changed
         await renderAutoAlignSection();
@@ -7314,6 +7318,12 @@
         updateBtn.title = `LyrixMatch ${u.version} is out (you have ${u.current}). Click to download and install it.`;
         showToast(`LyrixMatch ${u.version} is available.`, 'info', 10000, { label: 'Update', onClick: () => updateBtn.click() });
     }
+    // An app update does not replace the AI helper: say so once per start when addons.json has a newer one.
+    if (isElectron && window.lyrix.addonsStatus) setTimeout(async () => {
+        const { installed } = await window.lyrix.addonsStatus().catch(() => ({ installed: {} }));
+        if (installed.runtime && installed.runtimeVariant && !installed.runtimeCurrent)
+            showToast('A newer AI helper is available for this version (better word timing).', 'info', 12000, { label: 'Open AI add-ons', onClick: () => openSettingsModal('addons') });
+    }, 6000);
     if (isElectron && window.lyrix.updateCheck) {
         if (settings.checkUpdatesOnStart !== false) setTimeout(() => checkForUpdate(false), 4000);
         document.getElementById('setting-check-updates-now').addEventListener('click', () => checkForUpdate(true));
