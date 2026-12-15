@@ -7585,7 +7585,7 @@
         document.getElementById('addons-root').innerText = `Installed in ${root}`;
         updateWordAlignerHint();
     }
-    async function installAddons(packs) {
+    async function installAddons(packs, fromFile = []) {
         addonsBusy = true; addonsCancelBtn.classList.remove('hidden');
         await renderAutoAlignSection();
         const bar = jobBar.start('Installing AI add-ons', { onCancel: () => addonsCancelBtn.click() });
@@ -7596,7 +7596,7 @@
             bar.stage(addonsProgressEl.innerText, m.stage === 'downloading' && m.total ? (m.done / m.total) * 0.9 : m.stage === 'installing' ? 0.95 : null);
         });
         let res;
-        try { res = await window.lyrix.addonsInstall(packs, addonsVariantEl.value); }
+        try { res = await window.lyrix.addonsInstall(packs, addonsVariantEl.value, fromFile); }
         finally { stop(); bar.end(); addonsBusy = false; addonsCancelBtn.classList.add('hidden'); addonsProgressEl.innerText = ''; }
         if (res.ok) showToast(res.installed.length ? (res.installed.length === 1 && res.installed[0].startsWith('runtime-') ? 'AI helper updated.' : 'AI add-ons installed.') : 'Already installed.', 'success');
         else showToast(res.error, res.cancelled ? 'info' : 'error', 9000);
@@ -7672,11 +7672,16 @@
     addonsVariantEl.addEventListener('change', () => { addonsVariantEl.dataset.chosen = '1'; renderAutoAlignSection(); });
     addonsCancelBtn.addEventListener('click', () => window.lyrix.addonsCancel());
     document.getElementById('addons-from-file').addEventListener('click', async () => {
+        if (addonsBusy) return;
         const res = await window.lyrix.addonsAddFiles();
         if (!res.ok) return;
-        showToast(res.matched
-            ? `${res.matched} of ${res.picked} file${res.picked === 1 ? '' : 's'} recognised. Now press Install: those parts will not be downloaded again.`
-            : 'None of those files is an add-on file for this version of the app.', res.matched ? 'success' : 'warning', 9000);
+        if (!res.matched) { showToast('None of those files is an add-on file for this version of the app.', 'warning', 9000); return; }
+        // Install what was picked straight away (over an installed copy too), plus anything its add-on still lacks.
+        const runtime = (res.parts || []).find(k => k.startsWith('runtime-'));
+        if (runtime) { addonsVariantEl.value = runtime.slice('runtime-'.length); addonsVariantEl.dataset.chosen = '1'; }
+        const word = (res.parts || []).includes('qwen3-forced-aligner');
+        showToast(`${res.matched} of ${res.picked} file${res.picked === 1 ? '' : 's'} recognised. Installing…`, 'success', 6000);
+        await installAddons(word ? ['line', 'word'] : ['line'], res.parts || []);
     });
 
     const linesFromRaw = (raw) => { const l = raw.split(/\r?\n/); while (l.length && l[l.length - 1] === '') l.pop(); return l; };

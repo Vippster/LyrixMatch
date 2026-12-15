@@ -704,9 +704,9 @@ function addonsInstalled() {
 }
 // Every file the part needs, as { name in downloads, file entry }.
 function partFiles(key, part) {
-  return [...(part.zip || []).map((f, i) => ({ name: `${key}.zip.${String(i + 1).padStart(3, '0')}`, f })),
-    ...(part.wheels || []).map((f, i) => ({ name: `${key}--wheel-${i + 1}.whl`, f, wheel: true })),
-    ...(part.files || []).map((f) => ({ name: `${key}--${f.path.replace(/[\\/]/g, '--')}`, f }))];
+  return [...(part.zip || []).map((f, i) => ({ key, name: `${key}.zip.${String(i + 1).padStart(3, '0')}`, f })),
+    ...(part.wheels || []).map((f, i) => ({ key, name: `${key}--wheel-${i + 1}.whl`, f, wheel: true })),
+    ...(part.files || []).map((f) => ({ key, name: `${key}--${f.path.replace(/[\\/]/g, '--')}`, f }))];
 }
 
 async function sha256File(file) {
@@ -853,13 +853,14 @@ app.whenReady().then(() => app.getGPUInfo('basic')
 
 // Installs the given packs ("line", "word") with the chosen runtime ("cpu" or "nvidia").
 // Parts already installed are skipped unless the runtime variant changes.
-ipcMain.handle('addons-install', async (event, packs, variant) => {
+ipcMain.handle('addons-install', async (event, packs, variant, fromFile = []) => {
   if (addonsAbort || alignChild) return { ok: false, error: 'Something else is running. Try again when it has finished.' };
   const manifest = addonsManifest();
   if (!['cpu', 'nvidia'].includes(variant) || !packs.every((p) => manifest.packs[p])) return { ok: false, error: 'Unknown add-on.' };
   const installed = addonsInstalled();
   const keys = [...new Set(packs.flatMap((p) => packParts(manifest, p, variant)))]
-    .filter((k) => (k.startsWith('runtime-') ? installed.runtimeVariant !== variant || !installed.runtime || !installed.runtimeCurrent : !installed[k]));
+    // fromFile: parts picked with Install from file go in even over an installed copy (the person chose that file).
+    .filter((k) => (Array.isArray(fromFile) && fromFile.includes(k)) || (k.startsWith('runtime-') ? installed.runtimeVariant !== variant || !installed.runtime || !installed.runtimeCurrent : !installed[k]));
   addonsAbort = new AbortController();
   const send = (msg) => { if (!event.sender.isDestroyed()) event.sender.send('addons-progress', msg); };
   try {
@@ -967,6 +968,7 @@ ipcMain.handle('addons-add-files', async () => {
   const manifest = addonsManifest(), dl = path.join(addonsRoot(), 'downloads');
   await fs.mkdir(dl, { recursive: true });
   let matched = 0;
+  const parts = new Set();
   for (const file of pick.filePaths) {
     const size = fsSync.statSync(file).size;
     const candidates = Object.entries(manifest.parts).flatMap(([key, part]) => partFiles(key, part)).filter((x) => x.f.size === size);
@@ -974,10 +976,10 @@ ipcMain.handle('addons-add-files', async () => {
     const sum = await sha256File(file);
     for (const c of candidates.filter((x) => x.f.sha256 === sum)) {
       await withRetry(() => fs.copyFile(file, path.join(dl, c.name)));
-      matched++;
+      matched++; parts.add(c.key);
     }
   }
-  return { ok: true, matched, picked: pick.filePaths.length };
+  return { ok: true, matched, picked: pick.filePaths.length, parts: [...parts] };
 });
 
 // What is missing, in words a person can act on.

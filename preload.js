@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('lyrix', {
 
   // AI add-ons (Settings › AI add-ons): optional downloads of the helper runtime and models.
   addonsStatus: () => ipcRenderer.invoke('addons-status'),
-  addonsInstall: (packs, variant) => ipcRenderer.invoke('addons-install', packs, variant),
+  addonsInstall: (packs, variant, fromFile) => ipcRenderer.invoke('addons-install', packs, variant, fromFile),
   addonsCancel: () => ipcRenderer.invoke('addons-cancel'),
   addonsRemove: (pack) => ipcRenderer.invoke('addons-remove', pack),
   addonsAddFiles: () => ipcRenderer.invoke('addons-add-files'),
