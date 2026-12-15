@@ -224,40 +224,79 @@ if __name__ == '__main__':
 
 
 class WidenShortWords(unittest.TestCase):
-    def w(self, s, e, word='x'):
-        return {'word': word, 'start': s, 'end': e}
+    """Times are from the line's stamp; each line has its own room (to the next stamp)."""
+    def w(self, t, e, word='x'):
+        return {'w': word, 't': t, 'e': e}
+
+    def run_line(self, ws, room=10.0, **kw):
+        return qwen_align.widen_short_words([{'index': 0, 'words': ws}], {0: room}, **kw)
 
     def spans(self, ws):
-        return [(round(x['start'], 3), round(x['end'], 3)) for x in ws]
+        return [(round(x['t'], 3), round(x['e'], 3)) for x in ws]
+
+    def assert_in_order(self, ws, room=10.0):
+        for a, b in zip(ws, ws[1:]):
+            self.assertLessEqual(a['e'], b['t'] + 1e-9)
+        self.assertGreaterEqual(ws[0]['t'], 0)
+        self.assertLessEqual(ws[-1]['e'], room + 1e-9)
 
     def test_takes_silence_after_first(self):
         ws = [self.w(1.0, 1.08, 'a'), self.w(1.5, 2.0)]
-        self.assertEqual(qwen_align.widen_short_words({0: ws}), 1)
+        self.assertEqual(self.run_line(ws, share=0), 1)
         self.assertEqual(self.spans(ws), [(1.0, 1.15), (1.5, 2.0)])
 
     def test_then_silence_before(self):
         ws = [self.w(0.5, 0.9), self.w(1.0, 1.0, 'a'), self.w(1.0, 1.6)]
-        qwen_align.widen_short_words({0: ws})
+        self.run_line(ws, share=0)
         # the 0.1 s of silence before it, then 0.05 s from the longer neighbour after it
         self.assertEqual(self.spans(ws), [(0.5, 0.9), (0.9, 1.05), (1.05, 1.6)])
 
-    def test_borrows_from_the_longer_neighbour_without_overlap(self):
+    def test_borrows_from_the_longer_neighbour(self):
         ws = [self.w(0.0, 0.2), self.w(0.2, 0.28, 'in'), self.w(0.28, 1.0)]
-        qwen_align.widen_short_words({0: ws[:2], 1: ws[2:]})   # neighbours across lines count too
-        self.assertAlmostEqual(ws[1]['end'] - ws[1]['start'], 0.15)
+        self.run_line(ws, share=0)
         self.assertEqual(self.spans(ws), [(0.0, 0.2), (0.2, 0.35), (0.35, 1.0)])
 
-    def test_never_takes_a_neighbour_below_the_minimum(self):
-        ws = [self.w(0.0, 0.16), self.w(0.16, 0.2, 'a'), self.w(0.2, 0.36)]
-        qwen_align.widen_short_words({0: ws})
+    def test_first_word_at_the_stamp_with_no_length(self):
+        # the singer came in before the stamp: the first word was clipped to nothing
+        ws = [self.w(0.0, 0.0, 'I'), self.w(0.0, 0.6, 'know'), self.w(0.6, 1.2, 'you')]
+        self.run_line(ws, share=0)
+        self.assertAlmostEqual(ws[0]['e'] - ws[0]['t'], 0.15)
+        self.assert_in_order(ws)
+
+    def test_a_squeezed_run_is_spaced_out_inside_the_line(self):
+        # the last words all landed on the next line's stamp (room = 4.0)
+        ws = [self.w(0.0, 3.0, 'nous'), self.w(4.0, 4.0, 'I'), self.w(4.0, 4.0, 'do'), self.w(4.0, 4.0, 'it')]
+        self.run_line(ws, room=4.0, share=0)
         for x in ws:
-            self.assertGreaterEqual(round(x['end'] - x['start'], 6), 0.04)
-        self.assertGreaterEqual(round(ws[0]['end'] - ws[0]['start'], 6), 0.15)
-        self.assertGreaterEqual(round(ws[2]['end'] - ws[2]['start'], 6), 0.15)
-        for a, b in zip(ws, ws[1:]):
-            self.assertLessEqual(a['end'], b['start'] + 1e-9)
+            self.assertGreaterEqual(round(x['e'] - x['t'], 6), 0.15)
+        self.assert_in_order(ws, room=4.0)
+
+    def test_never_leaves_the_line(self):
+        ws = [self.w(0.0, 0.3), self.w(0.3, 0.32, 'a')]
+        self.run_line(ws, room=0.4, share=0)
+        self.assert_in_order(ws, room=0.4)
+
+    def test_slow_lines_give_short_words_more(self):
+        # the median syllable is 0.5 s, so "a" gets 0.3 s
+        ws = [self.w(0.0, 0.5, 'be'), self.w(0.5, 0.58, 'a'), self.w(0.58, 1.5, 'bell')]
+        self.run_line(ws)
+        self.assertAlmostEqual(ws[1]['e'] - ws[1]['t'], 0.3)
+        self.assert_in_order(ws)
+
+    def test_a_held_last_note_does_not_slow_the_line(self):
+        ws = [self.w(0.0, 0.2, 'do'), self.w(0.2, 0.26, 'it'), self.w(0.26, 0.46, 'all'), self.w(0.46, 4.0, 'you')]
+        self.run_line(ws)
+        self.assertAlmostEqual(ws[1]['e'] - ws[1]['t'], 0.15)
+        self.assert_in_order(ws)
+
+    def test_a_word_inside_the_next_one_comes_out(self):
+        # "a" was placed inside "bell"
+        ws = [self.w(0.0, 0.5, 'were'), self.w(0.9, 0.95, 'a'), self.w(0.6, 1.4, 'bell')]
+        self.run_line(ws, share=0)
+        self.assert_in_order(ws)
+        self.assertGreaterEqual(round(ws[1]['e'] - ws[1]['t'], 6), 0.15)
 
     def test_long_words_untouched(self):
         ws = [self.w(0.0, 0.5), self.w(0.5, 0.9)]
-        self.assertEqual(qwen_align.widen_short_words({0: ws}), 0)
+        self.assertEqual(self.run_line(ws, share=0), 0)
         self.assertEqual(self.spans(ws), [(0.0, 0.5), (0.5, 0.9)])

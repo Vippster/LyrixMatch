@@ -735,11 +735,11 @@ def qwen_word_pass(args, lines, samples):
             log(f'silence guard moved {guarded} word start(s); {ended} line end(s) set from the vocals')
         except Exception as e:
             log(f'silence guard skipped: {e}')
-    grown = qwen_align.widen_short_words(per_line)
-    if grown:
-        log(f'{grown} short word(s) lengthened to at least {qwen_align.MIN_WORD:.2f} s')
     emit({'type': 'progress', 'stage': 'matching', 'percent': 99})
     result = fill_words(lines, [], duration, per_line=per_line)
+    grown = qwen_align.widen_short_words(result, {l['index']: t1 - t0 for l, t0, t1 in fill_slots(lines, duration)})
+    if grown:
+        log(f'{grown} short word(s) lengthened (at least {qwen_align.MIN_WORD:.2f} s, more in slower lines)')
     if sections:
         # Where the aligner heard each line start. Line times are kept as they are; this is only
         # reported, so the app can tell when a stamp is off from the singing (and could offer to move it).

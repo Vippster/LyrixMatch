@@ -398,35 +398,72 @@ def align_sections(model, slots, samples, offset=0.0, language='English', progre
 # ── Second pass: syllables ────────────────────────────────────────────────────
 
 MIN_WORD = 0.15     # shortest a word may be (seconds): the aligner's 0.08 s steps often leave "a", "in", "to" one step long, or none
+WORD_SHARE = 0.6    # ... and at least this share of an average syllable in its line, so slow songs give short words more
+MAX_FLOOR = 0.35    # ... but never asking for more than this
 
-def widen_short_words(per_line, min_len=MIN_WORD):
-    """Gives every word at least min_len seconds, in place. A short word first takes the silence
-    after it, then before it, then borrows from whichever neighbour has the most to spare (never
-    taking a neighbour below min_len itself). Words never overlap and keep their order; a word
-    whose neighbours are too short to give anything stays as it was. Returns how many words grew."""
-    words = sorted((w for ws in per_line.values() for w in ws), key=lambda w: (w['start'], w['end']))
+
+def _syllable_count(word):
+    import re
+    return max(1, len(re.findall(r'[aeiouy]+', word.lower())))
+
+
+def widen_short_words(lines, spans, min_len=MIN_WORD, share=WORD_SHARE, cap=MAX_FLOOR):
+    """Makes every word long enough to be seen and heard, and returns how many grew. Works on the
+    finished lines ([{"index", "words": [{"w","t","e"}]}], times from each line's stamp; changed in
+    place), each line inside its own slot (0 to spans[index]), so no word ever leaves its line.
+    In a line the words are first put in lyric order with no overlaps (a word can never sit inside
+    another). Each then gets at least a floor: min_len, or `share` of the line's median syllable
+    if that is longer (up to `cap`), less if the line has no room. A short word first takes
+    the silence after it, then before it, then borrows from whichever neighbour has the most to
+    spare above its own floor; words that are still short (a run of them squeezed together) are
+    then spaced out at min_len within the line."""
     grown = 0
-    for i, w in enumerate(words):
-        need = min_len - (w['end'] - w['start'])
-        if need <= 1e-9:
+    for line in lines:
+        ws, room = line.get('words') or [], spans.get(line.get('index'))
+        if not ws or room is None or room <= 0:
             continue
-        prev = words[i - 1] if i > 0 else None
-        nxt = words[i + 1] if i + 1 < len(words) else None
-        before = w['end'] - w['start']
-        take = need if nxt is None else min(need, max(0.0, nxt['start'] - w['end']))
-        w['end'] += take; need -= take
-        take = min(need, w['start'] if prev is None else max(0.0, w['start'] - prev['end']))
-        w['start'] -= take; need -= take
-        spare = lambda v: max(0.0, (v['end'] - v['start']) - min_len) if v else 0.0
-        for v in sorted((x for x in (prev, nxt) if x), key=spare, reverse=True):
-            take = min(need, spare(v))
-            if take <= 0:
+        for i, w in enumerate(ws):
+            w['t'] = min(max(0.0, w['t']), room)
+            if i and w['t'] < ws[i - 1]['e']:
+                w['t'] = ws[i - 1]['e']
+            w['e'] = min(max(w['e'], w['t']), room)
+        before = [w['e'] - w['t'] for w in ws]
+        # pace from the median syllable, so one held note at the end doesn't slow the whole line
+        pace = sorted((w['e'] - w['t']) / _syllable_count(w['w']) for w in ws)[len(ws) // 2]
+        floor = min(max(min_len, share * pace), cap, room / len(ws))
+        least = min(min_len, floor)
+        spare = lambda v: max(0.0, (v['e'] - v['t']) - floor)
+        for i, w in enumerate(ws):
+            need = floor - (w['e'] - w['t'])
+            if need <= 1e-9:
                 continue
-            if v is nxt and abs(v['start'] - w['end']) < 1e-6:
-                v['start'] += take; w['end'] += take; need -= take
-            elif v is prev and abs(v['end'] - w['start']) < 1e-6:
-                v['end'] -= take; w['start'] -= take; need -= take
-        grown += (w['end'] - w['start']) > before + 1e-9
+            prev = ws[i - 1] if i else None
+            nxt = ws[i + 1] if i + 1 < len(ws) else None
+            take = min(need, max(0.0, (nxt['t'] if nxt else room) - w['e']))
+            w['e'] += take; need -= take
+            take = min(need, max(0.0, w['t'] - (prev['e'] if prev else 0.0)))
+            w['t'] -= take; need -= take
+            for v in sorted((x for x in (prev, nxt) if x), key=spare, reverse=True):
+                take = min(need, spare(v))
+                if take <= 0:
+                    continue
+                if v is nxt and abs(v['t'] - w['e']) < 1e-6:
+                    v['t'] += take; w['e'] += take; need -= take
+                elif v is prev and abs(v['e'] - w['t']) < 1e-6:
+                    v['e'] -= take; w['t'] -= take; need -= take
+        if any(w['e'] - w['t'] < least - 1e-6 for w in ws):
+            # a squeezed run: space it out at the plain minimum, moving as little as possible
+            for i, w in enumerate(ws):                     # push later where needed...
+                w['t'] = max(w['t'], ws[i - 1]['e'] if i else 0.0)
+                w['e'] = max(w['e'], w['t'] + least)
+            limit = room
+            for w in reversed(ws):                         # ...then pull back inside the line
+                w['e'] = min(w['e'], limit)
+                w['t'] = max(0.0, min(w['t'], w['e'] - least))
+                limit = w['t']
+        for w, b in zip(ws, before):
+            w['t'], w['e'] = round(w['t'], 2), round(max(w['e'], w['t']), 2)
+            grown += (w['e'] - w['t']) > b + 0.005
     return grown
 
 
