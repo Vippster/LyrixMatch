@@ -555,7 +555,7 @@
         .wv-badge.est { background: rgba(240,160,48,0.12); color: #f0a030; border: 1px solid #805010; }
         .wv-badge.none { background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); border: 1px solid var(--border-color); }
         .wv-badge.ok { background: rgba(80,200,120,0.1); color: #5ccf86; border: 1px solid #2b6b41; }
-        .wv-lane { position: relative; height: 104px; background: #0b0b10; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+        .wv-lane { position: relative; height: 118px; background: #0b0b10; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
         .wv-clip {
             position: absolute; top: 5px; height: 22px; border-radius: 5px; background: rgba(140,160,255,0.10); border: 1px solid rgba(140,160,255,0.35);
             font-size: 0.68em; color: rgba(255,255,255,0.65); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 6px;
@@ -563,22 +563,22 @@
         }
         .wv-clip.focus { background: rgba(221,95,141,0.14); border-color: var(--accent-color); color: #fff; }
         .wv-clip.sel { outline: 2px solid #fff; outline-offset: -1px; }
-        .wv-clip::before, .wv-clip::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; }
-        .wv-clip::before { left: 1px; } .wv-clip::after { right: 1px; }
+        .wv-clip::before, .wv-clip::after { content: ''; position: absolute; top: 3px; bottom: 3px; width: 4px; border-radius: 2px; background: rgba(255,255,255,0.22); }
+        .wv-clip::before { left: 2px; } .wv-clip::after { right: 2px; }
         .wv-clip:hover::before, .wv-clip:hover::after, .wv-clip.sel::before, .wv-clip.sel::after { background: rgba(255,255,255,0.75); }
         .wv-block.other { opacity: 0.5; }
         .wv-block.est { border-style: dashed; }
-        .wv-block::before, .wv-block::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; }
-        .wv-block::before { left: 1px; } .wv-block::after { right: 1px; }
+        .wv-block::before, .wv-block::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 4px; border-radius: 2px; background: rgba(255,255,255,0.22); }
+        .wv-block::before { left: 2px; } .wv-block::after { right: 2px; }
         .wv-block:hover::before, .wv-block:hover::after, .wv-block.sel::before, .wv-block.sel::after { background: rgba(255,255,255,0.75); }
         .wv-zoombar { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 0.85em; }
         .wv-zoombar .btn-sm { min-width: 30px; }
         .wv-zoom-label { color: rgba(255,255,255,0.55); margin-left: 4px; }
         .wv-lane.hidden { display: none; }
         .wv-block {
-            position: absolute; height: 24px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+            position: absolute; height: 32px; bottom: 5px; border-radius: 5px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
             font-size: 0.68em; color: rgba(255,255,255,0.75); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px;
-            line-height: 22px; box-sizing: border-box; cursor: pointer;
+            line-height: 30px; box-sizing: border-box; cursor: pointer;
         }
         .wv-block.done { background: rgba(221,95,141,0.25); border-color: rgba(221,95,141,0.55); color: #fff; }
         .wv-block.now { background: var(--accent-color); border-color: var(--accent-color); color: #000; font-weight: 700; }
@@ -586,11 +586,11 @@
         .wv-w.wv-part { padding: 0; border-radius: 2px; }
         .wv-word { white-space: nowrap; }
         .wv-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-        .wv-div { position: absolute; bottom: 5px; height: 24px; width: 9px; margin-left: -4px; cursor: ew-resize; background: linear-gradient(90deg, transparent 4px, rgba(255,255,255,0.6) 4px, rgba(255,255,255,0.6) 5px, transparent 5px); }
-        .wv-div.sel { background: linear-gradient(90deg, transparent 3px, #fff 3px, #fff 6px, transparent 6px); }
+        .wv-div { position: absolute; bottom: 5px; height: 32px; width: 15px; margin-left: -7px; cursor: ew-resize; background: linear-gradient(90deg, transparent 6px, rgba(255,255,255,0.6) 6px, rgba(255,255,255,0.6) 9px, transparent 9px); }
+        .wv-div.sel { background: linear-gradient(90deg, transparent 5px, #fff 5px, #fff 10px, transparent 10px); }
         .wv-block.sel { outline: 2px solid #fff; outline-offset: -1px; }
-        .wv-block.sel-start { box-shadow: inset 3px 0 0 #fff; }
-        .wv-block.sel-end { box-shadow: inset -3px 0 0 #fff; }
+        .wv-block.sel-start { box-shadow: inset 5px 0 0 #fff; }
+        .wv-block.sel-end { box-shadow: inset -5px 0 0 #fff; }
         .wv-lane { touch-action: none; user-select: none; }
         .wv-sylbar { position: fixed; z-index: 3000; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #16161d; border: 1px solid var(--accent-color); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); font-size: 0.85em; }
         .wv-sylbar-tip { color: #a1a1aa; }
@@ -5433,7 +5433,7 @@
         wvEls.view.classList.toggle('hidden', !on);
         if (on) {
             commitActiveInlineEditIfAny();
-            wvFocus = null; wvSig = '';
+            wvFocus = null; wvSig = ''; wvView = null;
             matchLyricsContainerHeight();
             renderWordView();
             wvEls.view.focus({ preventScroll: true });
@@ -5462,8 +5462,10 @@
     }
 
     // The strip is a song timeline, like a video editor's: lines on the top track, their words below,
-    // neighbouring lines included. wvView is the user's zoom and scroll ({ t0, span } in song seconds,
-    // latency offset included); null makes the view follow the focused line.
+    // neighbouring lines included. wvView is the zoom and scroll ({ t0, span } in song seconds, latency
+    // offset included). It stays where it is put: null (on opening, or Fit) frames the focused line
+    // once; after that it only moves when the user scrolls or zooms, when a line picked while paused
+    // is off screen, or a page at a time when playback runs off its edge.
     let wvView = null, wvViewNow = { t0: 0, span: 4 }, wvViewFocus = null, wvLaneSig = '', wvBlocks = new Map(), wvBlockList = [];
     const WV_MIN_SPAN = 0.25, WV_MAX_SPAN = 600;
     const wvStartAbs = (s) => s.time + (s.words && s.words.length ? Math.min(0, s.words[0].t) : 0);
@@ -5477,14 +5479,21 @@
         const timed = wvTimed(), k = timed.findIndex(s => s.index === st.index), next = timed[k + 1];
         return { hi: (next ? wvStartAbs(next) : (audioEl.duration || 1e9)) - st.time };
     }
-    // Words never sit on top of each other: an end that runs into the next word (or the next line) is
-    // trimmed back. Old AI results can carry such overlaps; returns whether anything changed.
+    // Words never sit on top of or inside each other. A word that starts before the one before it ends
+    // is moved after it; an end that runs into the next word (or the next line) is trimmed back, or, if
+    // that would leave nothing, the next word is pushed later instead. Runs after every edit (on the
+    // next draw) and cleans old AI results; returns whether anything changed.
     function wvTidy(st) {
         const ws = st.words; if (!ws || !ws.length) return false;
         let changed = false;
         for (let n = 0; n < ws.length; n++) {
-            const limit = n < ws.length - 1 ? ws[n + 1].t : wvLineRoom(st).hi;
-            if (ws[n].e > limit + 1e-6 && limit > ws[n].t) { wvRetime(ws[n], ws[n].t, limit); changed = true; }
+            const w = ws[n], prev = ws[n - 1], next = ws[n + 1];
+            if (prev && w.t < prev.e - 1e-6) { wvRetime(w, prev.e, Math.max(w.e, prev.e + WV_MIN)); changed = true; }
+            const limit = next ? next.t : wvLineRoom(st).hi;
+            if (w.e <= limit + 1e-6) continue;
+            if (limit >= w.t + WV_MIN || !next) wvRetime(w, w.t, Math.max(w.t, limit));
+            else wvRetime(next, w.e, Math.max(next.e, w.e + WV_MIN));
+            changed = true;
         }
         return changed;
     }
@@ -5511,12 +5520,13 @@
         // The focused line's length (the loop and Fit use it).
         wvSpan = Math.max(0.5, words ? Math.max(words[words.length - 1].e, nextSt ? Math.min(nextSt.time - st.time, words[words.length - 1].e + 2) : 0) : (nextSt ? nextSt.time - st.time : 4));
         if (!wvDrag) {
-            if (!wvView) wvViewNow = { t0: base - wvSpan * 0.04, span: wvSpan * 1.08 };
-            else {
-                if (wvFocus !== wvViewFocus) { wvViewFocus = wvFocus; if (base < wvView.t0 || base > wvView.t0 + wvView.span * 0.9) wvView.t0 = base - wvView.span * 0.1; }
-                if (!audioEl.paused && (pos > wvView.t0 + wvView.span || pos < wvView.t0)) wvView.t0 = pos - wvView.span * 0.1;
-                wvViewNow = { t0: wvView.t0, span: wvView.span };
+            if (!wvView) { wvView = { t0: base - wvSpan * 0.04, span: wvSpan * 1.08 }; wvViewFocus = wvFocus; }
+            else if (wvFocus !== wvViewFocus) {
+                wvViewFocus = wvFocus;
+                if (audioEl.paused && (base < wvView.t0 || base > wvView.t0 + wvView.span * 0.9)) wvView.t0 = base - wvView.span * 0.1;
             }
+            if (!audioEl.paused && (pos > wvView.t0 + wvView.span || pos < wvView.t0)) wvView.t0 = pos - wvView.span * 0.05;
+            wvViewNow = { t0: wvView.t0, span: wvView.span };
         }
         const { t0, span } = wvViewNow;
 
@@ -5614,7 +5624,7 @@
                 ruler += `<span style="left:${((t - t0) / span) * 100}%">${wvClock(t - off)}</span>`;
             wvEls.scale.innerHTML = ruler;
             const zl = document.getElementById('wv-zoom-label');
-            if (zl) zl.textContent = wvView ? `Showing ${span < 10 ? span.toFixed(1) : Math.round(span)} s` : 'Fitted to the line';
+            if (zl) zl.textContent = `Showing ${span < 10 ? span.toFixed(1) : Math.round(span)} s`;
         }
         // Per-frame: fill each word as it is sung, light the current word, move the playhead.
         const rel = pos - base;
@@ -5683,12 +5693,22 @@
         if (dv) return { idx: +dv.dataset.idx, n: +dv.dataset.n, kind: 'syl', j: +dv.dataset.j };
         const clip = e.target.closest('.wv-clip');
         if (clip) {   // a line: its edges stretch or squeeze it, its middle moves it
-            const r = clip.getBoundingClientRect(), edge = Math.min(10, Math.max(4, r.width / 4));
+            const r = clip.getBoundingClientRect(), edge = Math.min(14, Math.max(6, r.width / 4));
             return { idx: +clip.dataset.idx, kind: e.clientX - r.left < edge ? 'lstart' : r.right - e.clientX < edge ? 'lend' : 'line' };
         }
-        const b = e.target.closest('.wv-block'); if (!b) return null;
-        // Edges are grab handles, wide enough to hit (a third of a short word, up to 10 px).
-        const r = b.getBoundingClientRect(), edge = Math.min(10, Math.max(4, r.width / 3));
+        const b = e.target.closest('.wv-block');
+        if (!b) {   // just outside a word counts too: its nearest edge within 8 px
+            let best = null, bd = 8;
+            for (const { el } of wvBlockList) {
+                const r = el.getBoundingClientRect(); if (e.clientY < r.top - 4 || e.clientY > r.bottom + 4) continue;
+                const dl = r.left - e.clientX, dr = e.clientX - r.right;
+                if (dl >= 0 && dl < bd) { bd = dl; best = { idx: +el.dataset.idx, n: +el.dataset.n, kind: 'start' }; }
+                if (dr >= 0 && dr < bd) { bd = dr; best = { idx: +el.dataset.idx, n: +el.dataset.n, kind: 'end' }; }
+            }
+            return best;
+        }
+        // Edges are grab handles: a third of the word, up to 14 px (the middle third always moves it).
+        const r = b.getBoundingClientRect(), edge = Math.min(14, r.width / 3);
         return { idx: +b.dataset.idx, n: +b.dataset.n, kind: e.clientX - r.left < edge ? 'start' : r.right - e.clientX < edge ? 'end' : 'move' };
     }
     // Moves a whole line (its words go with it), between the end of the line before and the start of the next.
